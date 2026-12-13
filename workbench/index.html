@@ -62,7 +62,7 @@ h1{font-size:17px;margin:0;font-weight:650;letter-spacing:.2px}
 input[type=text]{flex:1;min-width:0;font-size:34px;font-weight:600;text-align:center;padding:10px 8px;
   border:1.5px solid var(--line);border-radius:14px;background:#fff;color:var(--ink);outline:none}
 input[type=text]:focus{border-color:var(--brand);box-shadow:0 0 0 4px var(--brand-soft)}
-.actions{display:grid;grid-template-columns:1.6fr 1fr 1fr;gap:10px;margin-top:12px}
+.actions{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:12px}
 .actions .btn{width:100%;padding:15px 10px;font-size:16px;border-radius:13px}
 .actions .primary{grid-column:auto;padding:15px}
 .actions .yes{background:#0f766e;border-color:#0f766e}
@@ -111,7 +111,7 @@ kbd{background:#f3f4f6;border:1px solid var(--line);border-bottom-width:2px;bord
   padding:10px 16px;border-radius:12px;font-size:13px;opacity:0;pointer-events:none;transition:.2s;z-index:9}
 .toast.show{opacity:1;transform:translate(-50%,0)}
 @media (max-width:900px){
-  .app{padding:8px 12px calc(104px + env(safe-area-inset-bottom))}
+  .app{padding:8px 12px calc(176px + env(safe-area-inset-bottom))}
   header{position:sticky;top:0;z-index:20;margin:0 -12px;padding:6px 12px 10px;
     background:rgba(246,247,249,.94);backdrop-filter:blur(8px)}
   header .btn,header a.btn{padding:7px 10px;font-size:13px}
@@ -123,11 +123,11 @@ kbd{background:#f3f4f6;border:1px solid var(--line);border-bottom-width:2px;bord
   .stage img.crop{max-height:40vh}
   /* 拇指区：底部固定操作条，翻页不用回滚 */
   .actions{position:fixed;left:0;right:0;bottom:0;z-index:30;margin:0;
-    padding:10px 12px calc(10px + env(safe-area-inset-bottom));
-    grid-template-columns:1.5fr 1fr 1fr;gap:8px;background:rgba(255,255,255,.97);
+    padding:8px 10px calc(8px + env(safe-area-inset-bottom));
+    grid-template-columns:repeat(3,1fr);gap:8px;background:rgba(255,255,255,.97);
     border-top:1px solid var(--line);box-shadow:0 -8px 24px rgba(16,24,40,.08)}
-  .actions .primary{grid-column:auto;padding:15px 8px;font-size:15px}
-  .actions .btn{padding:15px 6px;font-size:14px}
+  .actions .primary{grid-column:auto;padding:13px 6px;font-size:15px}
+  .actions .btn{padding:12px 4px;font-size:13px}
   .hint{display:none}
   .hint.mobile{display:flex}
 }
@@ -180,9 +180,12 @@ kbd{background:#f3f4f6;border:1px solid var(--line);border-bottom-width:2px;bord
       </div>
 
       <div class="actions">
+        <button class="btn ghost" id="prevBtn" data-i18n="prev">← 上一格</button>
         <button class="btn primary yes" id="keep" data-i18n="keep">✓ 对</button>
         <button class="btn no" id="no" data-i18n="no">✗ 错</button>
+        <button class="btn ghost" id="undoBtn" data-i18n="undo">撤销</button>
         <button class="btn" id="skip" data-i18n="skip">跳过</button>
+        <button class="btn ghost" id="nextBtn" data-i18n="next">下一格 →</button>
       </div>
 
       <div class="hint mobile">
@@ -218,7 +221,7 @@ kbd{background:#f3f4f6;border:1px solid var(--line);border-bottom-width:2px;bord
           <button class="chip" data-f="auto" data-i18n="f-auto">模型采纳</button>
         </div>
         <label class="onlyopen"><input type="checkbox" id="onlyOpen" checked> <span data-i18n="onlyopen">只走未裁决</span></label>
-        <div class="share"><span data-i18n="shareLbl">送人工比例</span><select id="shareSel"></select></div>
+        <div class="share"><span data-i18n="shareLbl">送审策略</span><select id="shareSel"></select></div>
         <div class="list" id="list"></div>
       </div>
     </aside>
@@ -299,6 +302,7 @@ const T = {
       undo_t:"已撤销",invalid:"只能填数字",onlyopen:"只走未裁决",jumped:"已跳到下一格",
       cut:"切格",blindOff:"人工判读",blindOn:"人工判读：开",manualJob:"人工判读",
       copy:"复制",copied:"已复制到剪贴板","h-swipe":"左滑跳过 · 上滑认可 · 点图放大",
+      next:"下一格 →", undo:"撤销",
       autoN:"模型采纳",revN:"送人工",shareLbl:"送人工比例","f-auto":"模型采纳",corrected:"输入正确值，回车保存；空回车只记错",rejected:"已记错",
       saved_t:"已保存", upload:"上传照片", uploading:"上传中", processing:"处理中", uploadDone:"处理完成",skip_t:"已跳过",exported:"台账已下载",allDone:"全部核查完成",prev:"上一格"},
   en:{title:"SheetCheck",sub:"Paper-to-table review · one cell per screen",export:"Export",save:"Save",
@@ -308,6 +312,7 @@ const T = {
       undo_t:"Undone",invalid:"Numbers only",onlyopen:"Skip reviewed",jumped:"Jumped ahead",saved_t:"Saved",skip_t:"Skipped",exported:"Export downloaded",
       cut:"Cut",blindOff:"Blind read",blindOn:"Blind: on",manualJob:"Manual read",
       copy:"Copy",copied:"Copied to clipboard","h-swipe":"swipe left to skip · swipe up to accept · tap to zoom",
+      next:"Next →", undo:"Undo",
       autoN:"Auto-accepted",revN:"To review",shareLbl:"Review share","f-auto":"Auto-accepted",corrected:"Type the correct value, Enter to save; Enter on empty just marks it wrong",rejected:"Marked wrong",
       allDone:"All done",prev:"Previous"}
 };
@@ -325,9 +330,9 @@ let DONE_KEY_CUR = DONE_KEY;
 let VERDICT_KEY = "kz_verdict_" + (JOB.code || "x");
 let verdicts = JSON.parse(localStorage.getItem(VERDICT_KEY) || "{}");
 let editing = false;                                   // 判“错”后进入手填
-const SHARES = [0.1, 0.2, 0.3, 0.5, 0.7, 1.0];
-let REVIEW_SHARE = Number(localStorage.getItem("kz_share") || 0.5);
-if (!SHARES.includes(REVIEW_SHARE)) REVIEW_SHARE = 0.5;
+const POLICIES = ["auto95", "auto90", "0.1", "0.2", "0.3", "0.5", "1.0"];
+let POLICY = localStorage.getItem("kz_policy") || "auto95";
+if (!POLICIES.includes(POLICY)) POLICY = "auto95";
 let reviewIds = new Set();
 
 // 每列的典型值（中位数/MAD），用来抓“量级离谱”的错读
@@ -345,7 +350,8 @@ function statsOf(it){
       if (!a.length) continue;
       const med = a[Math.floor(a.length/2)];
       const dev = a.map(v=>Math.abs(v-med)).sort((p,q)=>p-q);
-      _stats[k] = {med, mad: dev[Math.floor(dev.length/2)] || 0};
+      _stats[k] = {med, mad: dev[Math.floor(dev.length/2)] || 0,
+                   zeroRate: a.filter(v=>v === 0).length / a.length};
     }
   }
   return _stats[(it.code||"") + "|" + (it.field||"")] || null;
@@ -355,8 +361,8 @@ function riskOf(it){
   let r = (it.risk !== undefined && it.risk !== null) ? it.risk : (1 - (it.conf || 0));
   const v = Number(it.value);
   if (!isFinite(v)) return 1;
-  if (v === 0) r += 0.15;                                  // 0 常见于漏读
   const st = statsOf(it);
+  if (v === 0 && (!st || st.zeroRate < 0.05)) r += 0.15;    // 0 只有在该列很少见时才可疑
   if (st && st.mad > 0){
     const d = Math.abs(v - st.med);
     if (d > 4 * st.mad) r += 0.25;                          // 量级明显不对
@@ -364,14 +370,22 @@ function riskOf(it){
   }
   return Math.min(r, 1.2);
 }
-// 按风险从高到低取前 REVIEW_SHARE 作为“送人工”，其余由模型直接采纳
+// 送审策略：默认按“风险阈值”走，而不是固定切一刀
 function computeReview(){
   _stats = null;
   reviewIds = new Set();
-  const cand = JOB.items.filter(it => it.value !== null && it.value !== undefined);
-  const k = Math.round(cand.length * REVIEW_SHARE);
-  cand.slice().sort((a,b)=>riskOf(b)-riskOf(a)).slice(0,k).forEach(it=>reviewIds.add(it.id));
-  JOB.items.forEach(it=>{ if (it.value === null || it.value === undefined) reviewIds.add(it.id); });
+  const n = JOB.items.length;
+  if (POLICY.startsWith("auto")){
+    const thr = POLICY === "auto90" ? 0.10 : 0.05;   // conf<0.90 / conf<0.95
+    JOB.items.forEach(it=>{
+      if (it.value === null || it.value === undefined) { reviewIds.add(it.id); return; }
+      if (riskOf(it) >= thr) reviewIds.add(it.id);
+    });
+  } else {
+    const k = Math.round(n * Number(POLICY));
+    JOB.items.slice().sort((a,b)=>riskOf(b)-riskOf(a)).slice(0,k).forEach(it=>reviewIds.add(it.id));
+    JOB.items.forEach(it=>{ if (it.value === null || it.value === undefined) reviewIds.add(it.id); });
+  }
 }
 function isAuto(it){ return it.value !== null && it.value !== undefined && !reviewIds.has(it.id); }
 
@@ -641,7 +655,7 @@ function buildTSV(){
   });
   const nAuto = JOB.items.filter(it=>isAuto(it) && done[it.id]===undefined).length;
   const nDone = JOB.items.filter(it=>done[it.id]!==undefined).length;
-  lines.push(`# model-accepted ${nAuto} | judged ${nDone} | review-share ${Math.round(REVIEW_SHARE*100)}% | cells ${JOB.items.length} @ ${new Date().toISOString()}`);
+  lines.push(`# model-accepted ${nAuto} | judged ${nDone} | policy ${POLICY} | review ${reviewIds.size} | cells ${JOB.items.length} @ ${new Date().toISOString()}`);
   return "\ufeff" + lines.join("\n");
 }
 document.getElementById("export").onclick = ()=>{
@@ -750,6 +764,10 @@ if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
   navigator.serviceWorker.register("sw.js").catch(()=>{});
 }
 const bb = document.getElementById("blindBtn");
+// 上一格 / 下一格 / 撤销：判错了随时翻回去改
+document.getElementById("prevBtn").onclick = ()=>{ navPrev(); render(); };
+document.getElementById("nextBtn").onclick = ()=>{ navNext(); render(); };
+document.getElementById("undoBtn").onclick = ()=> undo();
 function paintBlind(){ bb.textContent = t(blind ? "blindOn" : "blindOff"); }
 bb.onclick = ()=>{ blind = !blind; localStorage.setItem("kz_blind2", blind?"1":"0"); paintBlind(); render(); };
 
@@ -785,11 +803,20 @@ if (_jobId) loadManual(_jobId);
 
 function initShare(){
   const sel = document.getElementById("shareSel");
-  sel.innerHTML = SHARES.map(v=>`<option value="${v}">${Math.round(v*100)}%</option>`).join("");
-  sel.value = String(REVIEW_SHARE);
+  const opts = [
+    ["auto95", "自动 · 保守（conf≥0.95）"],
+    ["auto90", "自动 · 省人工（conf≥0.90）"],
+    ["0.1", "只送风险最高 10%"],
+    ["0.2", "只送风险最高 20%"],
+    ["0.3", "只送风险最高 30%"],
+    ["0.5", "只送风险最高 50%"],
+    ["1.0", "全部人工"]
+  ];
+  sel.innerHTML = opts.map(([v, l])=>`<option value="${v}">${l}</option>`).join("");
+  sel.value = POLICY;
   sel.onchange = ()=>{
-    REVIEW_SHARE = Number(sel.value);
-    localStorage.setItem("kz_share", String(REVIEW_SHARE));
+    POLICY = sel.value;
+    localStorage.setItem("kz_policy", POLICY);
     computeReview(); idx = 0; rebuild(); render();
   };
 }
