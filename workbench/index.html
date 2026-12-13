@@ -828,7 +828,12 @@ paintPageBtn();
     if (!s || !s.total) return;
     have.textContent = `已有 ${s.total} 格 / ${s.pages} 页（${s.crop || ""}）`;
     cont.hidden = false;
-  }).catch(()=>{});
+  }).catch(()=>{
+    const b = document.getElementById("gatePick");
+    b.disabled = true; b.classList.remove("primary");
+    b.textContent = "在线演示版不能识别，请在本机运行 start.bat";
+    have.textContent = "本机版：上传照片 → 本机识别 → 只把存疑格给你";
+  });
   cont.onclick = ()=>{ location.hash = "#review"; location.reload(); };
   document.getElementById("gatePick").onclick = ()=> fileInput.click();
   const upBtn = document.getElementById("uploadBtn");
