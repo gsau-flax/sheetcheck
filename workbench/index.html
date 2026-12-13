@@ -57,9 +57,21 @@ h1{font-size:17px;margin:0;font-weight:650;letter-spacing:.2px}
 input[type=text]{flex:1;min-width:0;font-size:34px;font-weight:600;text-align:center;padding:10px 8px;
   border:1.5px solid var(--line);border-radius:14px;background:#fff;color:var(--ink);outline:none}
 input[type=text]:focus{border-color:var(--brand);box-shadow:0 0 0 4px var(--brand-soft)}
-.actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
-.actions .btn{width:100%;padding:13px 10px;font-size:15px;border-radius:13px}
-.actions .primary{grid-column:1/-1;padding:15px}
+.actions{display:grid;grid-template-columns:1.6fr 1fr 1fr;gap:10px;margin-top:12px}
+.actions .btn{width:100%;padding:15px 10px;font-size:16px;border-radius:13px}
+.actions .primary{grid-column:auto;padding:15px}
+.actions .yes{background:#0f766e;border-color:#0f766e}
+.actions .no{background:#b91c1c;border-color:#b91c1c;color:#fff}
+body.binary #valRow{display:none}
+body.editing #valRow{display:flex}
+.inputrow .btn{padding:12px 16px;white-space:nowrap}
+.judgebar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;background:#f8fafc;
+  border:1px dashed var(--line);border-radius:12px;padding:9px 12px;margin:10px 0 0;
+  font-size:13px;color:#374151}
+.judgebar b{font-variant-numeric:tabular-nums;color:#111827}
+.judgebar .sep{color:#cbd5e1}
+.share{display:flex;align-items:center;gap:8px;margin:10px 0 0;font-size:13px;color:var(--sub)}
+.share select{padding:6px 8px;border-radius:9px;border:1px solid var(--line);background:#fff;font-size:13px}
 .hint{margin-top:12px;font-size:12px;color:var(--sub);display:flex;flex-wrap:wrap;gap:10px}
 .hint.mobile{display:none}
 kbd{background:#f3f4f6;border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;
@@ -70,7 +82,7 @@ kbd{background:#f3f4f6;border:1px solid var(--line);border-bottom-width:2px;bord
 .ctx td{padding:5px 4px;border-bottom:1px dashed #eef0f3}
 .ctx td:last-child{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
 .side{position:sticky;top:14px}
-.stats{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:12px}
 .stat{background:var(--card);border-radius:12px;padding:12px;box-shadow:var(--shadow)}
 .stat b{display:block;font-size:22px;font-variant-numeric:tabular-nums}
 .stat span{font-size:12px;color:var(--sub)}
@@ -143,6 +155,8 @@ kbd{background:#f3f4f6;border:1px solid var(--line);border-bottom-width:2px;bord
         <span class="tag ok" id="state" style="display:none" data-i18n="saved">已保存</span>
       </div>
 
+      <div class="judgebar" id="judgebar">—</div>
+
       <div class="stage" id="stage"><img class="crop" id="crop" alt="cell"></div>
 
       <div class="thumb" id="thumbWrap" style="display:none">
@@ -154,13 +168,14 @@ kbd{background:#f3f4f6;border:1px solid var(--line);border-bottom-width:2px;bord
         <span class="ocr" id="ocr"></span>
       </div>
 
-      <div class="inputrow">
+      <div class="inputrow" id="valRow">
         <input type="text" id="val" inputmode="numeric" autocomplete="off" enterkeyhint="done">
+        <button class="btn" id="save" data-i18n="save">保存</button>
       </div>
 
       <div class="actions">
-        <button class="btn primary" id="save" data-i18n="save">保存并下一格</button>
-        <button class="btn" id="keep" data-i18n="keep">原值正确</button>
+        <button class="btn primary yes" id="keep" data-i18n="keep">✓ 对</button>
+        <button class="btn no" id="no" data-i18n="no">✗ 错</button>
         <button class="btn" id="skip" data-i18n="skip">跳过</button>
       </div>
 
@@ -182,8 +197,9 @@ kbd{background:#f3f4f6;border:1px solid var(--line);border-bottom-width:2px;bord
 
     <aside class="side">
       <div class="stats">
-        <div class="stat"><b id="s-done">0</b><span data-i18n="done">已裁决</span></div>
-        <div class="stat"><b id="s-left">0</b><span data-i18n="left">待核查</span></div>
+        <div class="stat"><b id="s-auto">0</b><span data-i18n="autoN">模型采纳</span></div>
+        <div class="stat"><b id="s-rev">0</b><span data-i18n="revN">送人工</span></div>
+        <div class="stat"><b id="s-done">0</b><span data-i18n="done">已判读</span></div>
       </div>
       <div class="card">
         <div class="bar"><i id="pb"></i></div>
@@ -193,8 +209,10 @@ kbd{background:#f3f4f6;border:1px solid var(--line);border-bottom-width:2px;bord
           <button class="chip" data-f="low" data-i18n="f-low">低置信</button>
           <button class="chip" data-f="miss" data-i18n="f-miss">缺失</button>
           <button class="chip" data-f="pri" data-i18n="f-pri">风险优先</button>
+          <button class="chip" data-f="auto" data-i18n="f-auto">模型采纳</button>
         </div>
         <label class="onlyopen"><input type="checkbox" id="onlyOpen" checked> <span data-i18n="onlyopen">只走未裁决</span></label>
+        <div class="share"><span data-i18n="shareLbl">送人工比例</span><select id="shareSel"></select></div>
         <div class="list" id="list"></div>
       </div>
     </aside>
@@ -207,20 +225,22 @@ kbd{background:#f3f4f6;border:1px solid var(--line);border-bottom-width:2px;bord
 const JOB = window.KZ_JOB || {items:[], pages:{}, crop:""};
 const LANG_KEY = "kz_lang", DONE_KEY = "kz_done_" + (JOB.code||"x");
 const T = {
-  zh:{title:"考种核查",sub:"纸质表格转录复核 · 一屏一格",export:"导出台账",save:"保存并下一格",keep:"原值正确",
-      skip:"跳过",saved:"已保存",done:"已裁决",left:"待核查",ctx:"同一株的其他字段","h-save":"保存","h-keep":"认可原值",
+  zh:{title:"考种核查",sub:"纸质表格转录复核 · 一屏一格",export:"导出台账",save:"保存",keep:"✓ 对",no:"✗ 错",
+      skip:"跳过",saved:"已保存",done:"已判读",left:"待判读",ctx:"同一株的其他字段","h-save":"保存","h-keep":"认可原值",
       "h-skip":"跳过","h-prev":"上一格","f-all":"全部","f-low":"低置信","f-miss":"缺失","f-pri":"风险优先",missing:"缺",low:"低",
       undo_t:"已撤销",invalid:"只能填数字",onlyopen:"只走未裁决",jumped:"已跳到下一格",
       cut:"切格",blindOff:"人工判读",blindOn:"人工判读：开",manualJob:"人工判读",
       copy:"复制",copied:"已复制到剪贴板","h-swipe":"左滑跳过 · 上滑认可 · 点图放大",
+      autoN:"模型采纳",revN:"送人工",shareLbl:"送人工比例","f-auto":"模型采纳",corrected:"输入正确值，回车保存；空回车只记错",rejected:"已记错",
       saved_t:"已保存", upload:"上传照片", uploading:"上传中", processing:"处理中", uploadDone:"处理完成",skip_t:"已跳过",exported:"台账已下载",allDone:"全部核查完成",prev:"上一格"},
-  en:{title:"SheetCheck",sub:"Paper-to-table review · one cell per screen",export:"Export",save:"Save & next",
-      keep:"OCR is right",skip:"Skip",saved:"Saved",done:"Reviewed",left:"Remaining",ctx:"Other fields, same plant",
+  en:{title:"SheetCheck",sub:"Paper-to-table review · one cell per screen",export:"Export",save:"Save",
+      keep:"✓ Right",no:"✗ Wrong",skip:"Skip",saved:"Saved",done:"Judged",left:"To judge",ctx:"Other fields, same plant",
       "h-save":"save","h-keep":"accept OCR","h-skip":"skip","h-prev":"previous","f-all":"All","f-low":"Low conf",
       "f-miss":"Missing","f-pri":"Risk-first",missing:"miss",low:"low",
       undo_t:"Undone",invalid:"Numbers only",onlyopen:"Skip reviewed",jumped:"Jumped ahead",saved_t:"Saved",skip_t:"Skipped",exported:"Export downloaded",
       cut:"Cut",blindOff:"Blind read",blindOn:"Blind: on",manualJob:"Manual read",
       copy:"Copy",copied:"Copied to clipboard","h-swipe":"swipe left to skip · swipe up to accept · tap to zoom",
+      autoN:"Auto-accepted",revN:"To review",shareLbl:"Review share","f-auto":"Auto-accepted",corrected:"Type the correct value, Enter to save; Enter on empty just marks it wrong",rejected:"Marked wrong",
       allDone:"All done",prev:"Previous"}
 };
 let lang = localStorage.getItem(LANG_KEY) || "zh";
@@ -231,6 +251,30 @@ let hist = [];
 let manual = false;                                   // 人工判读作业（无 OCR）
 let blind = localStorage.getItem("kz_blind") === "1"; // 已有作业里也隐藏 OCR，避免先入为主
 let DONE_KEY_CUR = DONE_KEY;
+
+// ===== 模型裁决层：先让机器判，只有存疑的才送人工 =====
+let VERDICT_KEY = "kz_verdict_" + (JOB.code || "x");
+let verdicts = JSON.parse(localStorage.getItem(VERDICT_KEY) || "{}");
+let editing = false;                                   // 判“错”后进入手填
+const SHARES = [0.1, 0.2, 0.3, 0.5, 0.7, 1.0];
+let REVIEW_SHARE = Number(localStorage.getItem("kz_share") || 0.5);
+if (!SHARES.includes(REVIEW_SHARE)) REVIEW_SHARE = 0.5;
+let reviewIds = new Set();
+
+function riskOf(it){
+  if (it.risk !== undefined && it.risk !== null) return it.risk;
+  if (it.value === null || it.value === undefined) return 1;
+  return 1 - (it.conf || 0);
+}
+// 按风险从高到低取前 REVIEW_SHARE 作为“送人工”，其余由模型直接采纳
+function computeReview(){
+  reviewIds = new Set();
+  const cand = JOB.items.filter(it => it.value !== null && it.value !== undefined);
+  const k = Math.round(cand.length * REVIEW_SHARE);
+  cand.slice().sort((a,b)=>riskOf(b)-riskOf(a)).slice(0,k).forEach(it=>reviewIds.add(it.id));
+  JOB.items.forEach(it=>{ if (it.value === null || it.value === undefined) reviewIds.add(it.id); });
+}
+function isAuto(it){ return it.value !== null && it.value !== undefined && !reviewIds.has(it.id); }
 
 function t(k){ return (T[lang]||T.zh)[k] || k; }
 
@@ -278,6 +322,8 @@ function toast(msg){ const el=document.getElementById("toast"); el.textContent=m
 function rebuild(){
   view = JOB.items.filter(it=>{
     if (species !== "all" && it.code !== species) return false;
+    if (filter==="auto") return isAuto(it);
+    if (isAuto(it) && done[it.id] === undefined) return false;   // 模型已采纳的不进人工队列
     if (filter==="low") return it.value!==null && it.conf<0.9;
     if (filter==="miss") return it.value===null;
     return true;
@@ -295,11 +341,13 @@ function rebuild(){
 }
 function isDone(it){ return it && done[it.id] !== undefined; }
 function navNext(){
+  editing = false;
   let i = idx + 1;
   if (onlyOpen) { while (i < view.length && isDone(view[i])) i++; }
   idx = Math.min(i, Math.max(view.length-1, 0));
 }
 function navPrev(){
+  editing = false;
   let i = idx - 1;
   if (onlyOpen) { while (i >= 0 && isDone(view[i])) i--; }
   idx = Math.max(i, 0);
@@ -313,9 +361,16 @@ function preload(i){
 }
 function render(){
   const n = view.length;
-  document.getElementById("s-done").textContent = Object.keys(done).length;
-  document.getElementById("s-left").textContent = Math.max(JOB.items.length - Object.keys(done).length,0);
-  document.getElementById("pb").style.width = (100*Object.keys(done).length/Math.max(JOB.items.length,1))+"%";
+  const nAuto = JOB.items.filter(it=>isAuto(it) && done[it.id]===undefined).length;
+  const nRev = reviewIds.size;
+  const nDone = Object.keys(done).length;
+  document.getElementById("s-auto").textContent = nAuto;
+  document.getElementById("s-rev").textContent = Math.max(nRev - nDone, 0);
+  document.getElementById("s-done").textContent = nDone;
+  document.getElementById("pb").style.width = (100*nDone/Math.max(nRev,1))+"%";
+  document.getElementById("judgebar").innerHTML = (lang==="zh")
+    ? `模型裁决：采纳 <b>${nAuto}</b> 格（直接进汇总）｜ 存疑送人工 <b>${nRev}</b> 格 ｜ 已判 <b>${nDone}</b> 格`
+    : `Model: <b>${nAuto}</b> auto-accepted ｜ <b>${nRev}</b> flagged for review ｜ <b>${nDone}</b> judged`;
   if (!n){ document.getElementById("field").textContent = t("allDone"); return; }
   const it = view[idx];
   const page = JOB.pages[it.page] || {};
@@ -324,6 +379,12 @@ function render(){
     `${it.pos==="upper"?(lang==="zh"?"上表":"upper"):(lang==="zh"?"下表":"lower")} · ${it.row}` +
     ` · ${idx+1}/${n}`;
   const hideRead = blind || manual;
+  const hasOCR = it.value !== null && it.value !== undefined;
+  const binary = !manual && !blind && hasOCR && !editing;
+  document.body.classList.toggle("binary", binary);
+  document.body.classList.toggle("editing", editing);
+  document.getElementById("keep").style.display = (manual || blind || !hasOCR) ? "none" : "";
+  document.getElementById("no").style.display = (manual || blind || !hasOCR) ? "none" : "";
   const cf = document.getElementById("conf");
   cf.textContent = `conf ${it.conf.toFixed(2)}`;
   cf.className = "tag " + (it.value===null?"bad":(it.conf<0.9?"warn":"ok"));
@@ -334,8 +395,9 @@ function render(){
   ocrEl.textContent = (lang==="zh"?"OCR 读到：":"OCR reads: ") + (it.ocr || (lang==="zh"?"空":"empty"));
   const img = document.getElementById("crop");
   img.src = it.crop || "";
-  document.getElementById("val").value = done[it.id] !== undefined && done[it.id] !== null
-    ? done[it.id] : (hideRead ? "" : (it.value ?? ""));
+  const valInput = document.getElementById("val");
+  valInput.value = editing ? "" : (done[it.id] !== undefined && done[it.id] !== null
+    ? done[it.id] : (hideRead ? "" : (it.value ?? "")));
   // 上下文
   const ctx = it.context || {};
   const keys = Object.keys(ctx);
@@ -354,7 +416,7 @@ function render(){
   } else { document.getElementById("thumbWrap").style.display="none"; }
   // 队列
   document.querySelectorAll(".item").forEach(el=>el.classList.toggle("active", el.dataset.id===it.id));
-  document.getElementById("val").focus({preventScroll:true});
+  if (!binary) valInput.focus({preventScroll:true});
   renderList();
   preload(idx+1); preload(idx+2);
 }
@@ -374,20 +436,24 @@ function renderList(){
 }
 function persist(){
   localStorage.setItem(DONE_KEY_CUR, JSON.stringify(done));
+  localStorage.setItem(VERDICT_KEY, JSON.stringify(verdicts));
   if (location.protocol.startsWith("http")) {
+    const id = view[idx]?.id;
     fetch("/api/decision",{method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({id:view[idx]?.id, value:done[view[idx]?.id]})}).catch(()=>{});
+      body:JSON.stringify({id:id, value:done[id], verdict:verdicts[id]})}).catch(()=>{});
   }
 }
-function commit(value, silent){
+function commit(value, vd){
   if (!view.length) return;
   const it = view[idx];
   hist.push(it.id);
   done[it.id] = value;
+  verdicts[it.id] = vd || (value === null ? "skip" : "fix");
+  editing = false;
   persist();
   const st = document.getElementById("state"); st.style.display="inline-flex";
   setTimeout(()=>st.style.display="none", 900);
-  if (!silent) toast(value===null? t("skip_t") : t("saved_t"));
+  toast(value===null ? (verdicts[it.id]==="skip" ? t("skip_t") : t("rejected")) : t("saved_t"));
   navNext();
   if (Object.keys(done).length >= JOB.items.length) toast(t("allDone"));
   render();
@@ -396,6 +462,8 @@ function undo(){
   const id = hist.pop();
   if (!id) { toast(t("undo_t")); return; }
   delete done[id];
+  delete verdicts[id];
+  localStorage.setItem(VERDICT_KEY, JSON.stringify(verdicts));
   localStorage.setItem(DONE_KEY_CUR, JSON.stringify(done));
   if (location.protocol.startsWith("http")) {
     fetch("/api/decision",{method:"POST",headers:{"Content-Type":"application/json"},
@@ -413,14 +481,26 @@ function shake(){
   setTimeout(()=>el.style.transform = "", 140);
   toast(t("invalid"));
 }
+// 手填数值（判错后或人工判读作业）
 document.getElementById("save").onclick = ()=>{
   const v = document.getElementById("val").value.trim();
-  if (v === "") { document.getElementById("val").focus(); return; }
+  if (v === "") { commit(null, "reject"); return; }            // 空回车：只记错、不改值
   if (!/^\d+(\.\d+)?$/.test(v) || Number(v) > 99999) { shake(); return; }
-  commit(Math.round(Number(v)*100)/100);
+  commit(Math.round(Number(v)*100)/100, "fix");
 };
-document.getElementById("keep").onclick = ()=>commit(view[idx]?.value ?? null);
-document.getElementById("skip").onclick  = ()=>commit(null);
+// 对：模型读数即最终值，一键过
+document.getElementById("keep").onclick = ()=>{ if (!view.length) return;
+  const it = view[idx];
+  if (it.value === null || it.value === undefined) { toast(t("missing")+"："+(lang==="zh"?"这格机器读空，请点“错”填值":"blank, press Wrong to type")); return; }
+  commit(it.value, "ok"); };
+// 错：展开输入框填正确值；空着回车只记错
+document.getElementById("no").onclick = ()=>{
+  if (!view.length) return;
+  editing = true; render();
+  setTimeout(()=>document.getElementById("val").focus(), 40);
+  toast(t("corrected"));
+};
+document.getElementById("skip").onclick  = ()=>commit(null, "skip");
 const valEl = document.getElementById("val");
 valEl.addEventListener("focus", ()=>valEl.select());
 valEl.addEventListener("click", ()=>valEl.select());
@@ -431,7 +511,9 @@ document.addEventListener("keydown", e=>{
   const typing = document.activeElement && document.activeElement.id === "val";
   if (e.key === "ArrowRight"){ e.preventDefault(); navNext(); render(); }
   if (e.key === "ArrowLeft"){ e.preventDefault(); navPrev(); render(); }
-  if (e.key === " " && !typing){ e.preventDefault(); document.getElementById("keep").click(); }
+  if ((e.key === " " || e.key === "Enter" || e.key === "1") && !typing && !editing){
+    e.preventDefault(); document.getElementById("keep").click(); }
+  if (e.key === "2" && !typing && !editing){ e.preventDefault(); document.getElementById("no").click(); }
   if ((e.key === "Backspace" && !typing) || (e.key === "z" && (e.ctrlKey || e.metaKey))){
     e.preventDefault(); undo(); }
   if (e.key === "o" && !typing && view[idx]){ e.preventDefault();
@@ -440,17 +522,20 @@ document.addEventListener("keydown", e=>{
 document.getElementById("stage").onclick = ()=>document.getElementById("stage").classList.toggle("zoom");
 document.getElementById("lang").onclick = ()=>{ lang = lang==="zh"?"en":"zh"; localStorage.setItem(LANG_KEY,lang); applyLang(); render(); };
 function buildTSV(){
-  const lines = ["species\tpage\tpos\trow\tfield\tocr\tfinal\tstatus\tconf"];
+  const lines = ["species\tpage\tpos\trow\tfield\tocr\tfinal\tstatus\tconf\tverdict"];
   JOB.items.forEach(it=>{
     const has = done[it.id] !== undefined;
     const v = has ? done[it.id] : undefined;
+    const auto = !has && isAuto(it);
+    const vd = has ? (verdicts[it.id] || (v===null ? "skip" : "fix")) : (auto ? "auto" : "open");
+    const fin = has ? (v===null ? "" : v) : (auto ? it.value : "");
     lines.push([it.code||"",it.page,it.pos,it.row,it.field,it.ocr||"",
-      v===undefined?"":(v===null?"":v),
-      has?(v===null?"skip":"done"):"open",
-      it.conf===null||it.conf===undefined?"":it.conf].join("\t"));
+      fin, has ? (v===null ? "skip" : "done") : (auto ? "auto" : "open"),
+      it.conf===null||it.conf===undefined?"":it.conf, vd].join("\t"));
   });
+  const nAuto = JOB.items.filter(it=>isAuto(it) && done[it.id]===undefined).length;
   const nDone = JOB.items.filter(it=>done[it.id]!==undefined).length;
-  lines.push(`# reviewed ${nDone}/${JOB.items.length} @ ${new Date().toISOString()}`);
+  lines.push(`# model-accepted ${nAuto} | judged ${nDone} | review-share ${Math.round(REVIEW_SHARE*100)}% | cells ${JOB.items.length} @ ${new Date().toISOString()}`);
   return "\ufeff" + lines.join("\n");
 }
 document.getElementById("export").onclick = ()=>{
@@ -524,7 +609,7 @@ document.getElementById("file").onchange = async (e)=>{
         const job = await (await fetch("/api/job")).json();
         JOB.items = job.items; JOB.pages = job.pages; JOB.species = job.species || JOB.species;
         document.getElementById("speciesBar").innerHTML = "";
-        initSpecies(); species = "all"; rebuild(); render(); wrap.style.display="none";
+        initSpecies(); species = "all"; computeReview(); rebuild(); render(); wrap.style.display="none";
       }
     }catch(e){ clearInterval(timer); }
   }, 2500);
@@ -552,7 +637,7 @@ async function mergeServer(){
     const srv = await (await fetch("/api/decisions")).json();
     let changed = false;
     for (const k in srv) if (done[k] === undefined) { done[k] = srv[k]; changed = true; }
-    if (changed) { localStorage.setItem(DONE_KEY_CUR, JSON.stringify(done)); rebuild(); render(); }
+    if (changed) { persist(); rebuild(); render(); }
   }catch(e){}
 }
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
@@ -579,6 +664,8 @@ function loadManual(id){
       document.getElementById("speciesBar").style.display = "none";
       DONE_KEY_CUR = "kz_done_manual_" + id;
       done = JSON.parse(localStorage.getItem(DONE_KEY_CUR) || "{}");
+      VERDICT_KEY = "kz_verdict_manual_" + id;
+      verdicts = JSON.parse(localStorage.getItem(VERDICT_KEY) || "{}");
       document.getElementById("t-title").textContent = t("manualJob") + " · " + rec.page;
       document.getElementById("t-sub").textContent = lang==="zh"
         ? "只看裁片读数 · 一屏一格" : "crop only, no OCR · one cell per screen";
@@ -590,7 +677,17 @@ paintBlind();
 const _jobId = new URLSearchParams(location.search).get("job");
 if (_jobId) loadManual(_jobId);
 
-applyLang(); rebuild(); render(); mergeServer();
+function initShare(){
+  const sel = document.getElementById("shareSel");
+  sel.innerHTML = SHARES.map(v=>`<option value="${v}">${Math.round(v*100)}%</option>`).join("");
+  sel.value = String(REVIEW_SHARE);
+  sel.onchange = ()=>{
+    REVIEW_SHARE = Number(sel.value);
+    localStorage.setItem("kz_share", String(REVIEW_SHARE));
+    computeReview(); idx = 0; rebuild(); render();
+  };
+}
+initShare(); computeReview(); applyLang(); rebuild(); render(); mergeServer();
 </script>
 </body>
 </html>

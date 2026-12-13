@@ -8,6 +8,8 @@ This repository contains the **review layer** of the pipeline described in *"Rev
 
 ---
 
+- **模型裁决先行**：先由风险分决定哪些格子必须人工看，其余自动采纳；人工只看存疑格，且只回答「对/错」。
+
 ## Why a review screen and not another OCR model
 
 Recognition accuracy plateaus: two different readers on the same crops agreed on 91.4% of cells, and the better of the two readings only reached 83.8%. What moves the table is **which cells a human looks at**. SheetCheck is the interface for that decision — it shows the crop, the whole-page position and the other traits of the same plant, and records every decision as a line you can audit.
