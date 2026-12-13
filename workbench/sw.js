@@ -1,5 +1,5 @@
 /* SheetCheck service worker: network-first for code, cache-first for images. */
-const C = 'kz-v7';
+const C = 'kz-v8';
 const CORE = ['./', 'index.html', 'cut.html', 'job.js', 'manifest.webmanifest', 'icons/icon-192.png'];
 
 self.addEventListener('install', e => {
