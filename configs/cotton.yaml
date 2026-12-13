@@ -1,0 +1,16 @@
+code: cotton
+crop: 棉花
+index: {name: 株号, range: [1, 10], synonyms: [株号, 序号, 编号]}
+page: {rotate: auto, min_cells: 30}
+fields:
+  - {key: zhu_gao, label: 株高, synonyms: [株高, 株高cm, 株高（cm）], range: [30, 160]}
+  - {key: guo_zhi, label: 果枝数, synonyms: [果枝数, 果枝, 有效果枝], range: [2, 25]}
+  - {key: ling_shu, label: 单株铃数, synonyms: [单株铃数, 铃数, 结铃数], range: [0, 120]}
+  - {key: ling_zhong, label: 铃重, synonyms: [铃重, 单铃重, 铃重g], range: [2, 9]}
+  - {key: yi_fen, label: 衣分, synonyms: [衣分, 衣分%, 衣分（%）], range: [30, 48]}
+  - {key: zi_zhi, label: 籽指, synonyms: [籽指, 籽指g, 百籽重], range: [8, 15]}
+constraints:
+  - {id: boll_le_branch, expr: "ling_shu <= guo_zhi * 10", desc: 单株铃数不应超过果枝数×10, severity: warn}
+  - {id: lint_range, expr: "yi_fen >= 28 and yi_fen <= 50", desc: 衣分常见 33–45%, severity: warn}
+  - {id: boll_weight, expr: "ling_zhong >= 1.5 and ling_zhong <= 10", desc: 单铃重常见 3–7 g, severity: warn}
+  - {id: seed_index, expr: "zi_zhi >= 7 and zi_zhi <= 16", desc: 籽指常见 9–13 g, severity: warn}

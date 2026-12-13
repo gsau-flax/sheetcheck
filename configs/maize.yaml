@@ -1,0 +1,60 @@
+code: maize
+crop: 玉米
+source: 玉米考种表（示例配置，用于验证跨作物可迁移性）
+index:
+  name: 株号
+  range: [1, 10]
+  synonyms: [株号, 序号, 编号, 株次]
+page:
+  rotate: auto
+  min_cells: 30
+  rows_per_table: 10
+fields:
+  - key: zhu_gao
+    label: 株高
+    synonyms: [株高, 株高cm, 株高（cm）]
+    type: int
+    range: [80, 350]
+  - key: sui_wei
+    label: 穗位高
+    synonyms: [穗位高, 穗位, 穗位高度, 穗位cm]
+    type: int
+    range: [20, 200]
+  - key: jing_cu
+    label: 茎粗
+    synonyms: [茎粗, 茎粗cm, 茎直径]
+    type: int
+    range: [8, 45]
+  - key: sui_chang
+    label: 穗长
+    synonyms: [穗长, 穗长cm, 果穗长]
+    type: int
+    range: [5, 35]
+  - key: hang_shu
+    label: 穗行数
+    synonyms: [穗行数, 行数, 穗行]
+    type: int
+    range: [8, 26]
+  - key: li_shu
+    label: 行粒数
+    synonyms: [行粒数, 粒数, 每行粒数]
+    type: int
+    range: [10, 60]
+  - key: bai_li
+    label: 百粒重
+    synonyms: [百粒重, 百粒重g, 百粒重（g）]
+    type: int
+    range: [15, 55]
+constraints:
+  - id: ear_below_plant
+    expr: sui_wei <= zhu_gao - 20
+    desc: 穗位高应明显低于株高
+    severity: error
+  - id: ear_len_plausible
+    expr: sui_chang <= 35
+    desc: 穗长上限
+    severity: warn
+  - id: rows_le_grains
+    expr: li_shu >= 10
+    desc: 行粒数下限
+    severity: warn

@@ -1,0 +1,20 @@
+cff-version: 1.2.0
+message: "If you use SheetCheck in academic work, please cite it as below."
+title: "SheetCheck: a one-cell-per-screen review workbench for photographed field books"
+abstract: >-
+  A dependency-free web workbench that turns paper-to-table transcription into a
+  review-allocation problem: one cell per screen, risk-first queues, a persisted
+  decision log and an auditable TSV export.
+type: software
+license: MIT
+repository-code: "https://github.com/gsau-flax/sheetcheck"
+authors:
+  - name: "SheetCheck developers"
+version: 1.0.0
+date-released: "2026-12-13"
+keywords:
+  - phenotyping
+  - OCR review
+  - data entry
+  - field book
+  - quality control

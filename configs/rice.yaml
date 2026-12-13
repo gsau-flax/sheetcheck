@@ -1,0 +1,16 @@
+code: rice
+crop: 水稻
+index: {name: 株号, range: [1, 10], synonyms: [株号, 序号, 编号]}
+page: {rotate: auto, min_cells: 30}
+fields:
+  - {key: zhu_gao, label: 株高, synonyms: [株高, 株高cm, 株高（cm）], range: [50, 160]}
+  - {key: sui_chang, label: 穗长, synonyms: [穗长, 穗长cm, 穗长（cm）], range: [8, 35]}
+  - {key: sui_shu, label: 有效穗数, synonyms: [有效穗数, 穗数, 有效穗], range: [1, 30]}
+  - {key: zong_li, label: 每穗总粒数, synonyms: [每穗总粒数, 总粒数, 每穗粒数], range: [30, 300]}
+  - {key: shi_li, label: 每穗实粒数, synonyms: [每穗实粒数, 实粒数, 结实粒数], range: [20, 280]}
+  - {key: qian_li, label: 千粒重, synonyms: [千粒重, 千粒重g, 千粒重（g）], range: [14, 35]}
+constraints:
+  - {id: filled_le_total, expr: "shi_li <= zong_li", desc: 实粒数不应大于总粒数, severity: error}
+  - {id: setting_rate, expr: "zong_li == 0 or shi_li * 100 >= zong_li * 45", desc: 结实率低于 45% 多为误读, severity: warn}
+  - {id: ear_le_plant, expr: "sui_chang <= zhu_gao", desc: 穗长不大于株高, severity: warn}
+  - {id: grain_per_ear, expr: "zong_li <= 400", desc: 每穗总粒数上限, severity: warn}

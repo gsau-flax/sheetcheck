@@ -1,0 +1,16 @@
+code: wheat
+crop: 小麦
+index: {name: 株号, range: [1, 10], synonyms: [株号, 序号, 编号]}
+page: {rotate: auto, min_cells: 30}
+fields:
+  - {key: zhu_gao, label: 株高, synonyms: [株高, 株高cm, 株高（cm）], range: [30, 130]}
+  - {key: sui_chang, label: 穗长, synonyms: [穗长, 穗长cm, 穗长（cm）], range: [3, 15]}
+  - {key: sui_shu, label: 有效穗数, synonyms: [有效穗数, 穗数, 亩穗数], range: [1, 20]}
+  - {key: sui_li, label: 穗粒数, synonyms: [穗粒数, 每穗粒数, 粒数], range: [10, 90]}
+  - {key: qian_li, label: 千粒重, synonyms: [千粒重, 千粒重g, 千粒重（g）], range: [25, 60]}
+  - {key: dan_zhu, label: 单株粒重, synonyms: [单株粒重, 粒重, 单株产量], range: [1, 30]}
+constraints:
+  - {id: grain_le_spikelet, expr: "sui_li <= 120", desc: 穗粒数上限（普通小麦一般 <100）, severity: warn}
+  - {id: tgw_range, expr: "qian_li >= 25 and qian_li <= 65", desc: 千粒重常见 30–55 g, severity: warn}
+  - {id: plant_weight_bound, expr: "dan_zhu * 1000 <= sui_shu * sui_li * qian_li * 1.6", desc: 单株粒重不应超过理论产量上限, severity: warn}
+  - {id: ear_le_plant, expr: "sui_chang <= zhu_gao", desc: 穗长不大于株高, severity: warn}

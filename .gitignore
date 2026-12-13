@@ -1,0 +1,7 @@
+# runtime state (never commit)
+workbench/decisions.jsonl
+workbench/inbox/
+*.log
+__pycache__/
+*.pyc
+.DS_Store

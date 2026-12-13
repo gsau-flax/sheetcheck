@@ -1,0 +1,58 @@
+code: flax
+crop: 胡麻
+source: 2026 年胡麻考种表（875 页，16,276 株）
+index:
+  name: 株号
+  range: [1, 10]
+  synonyms: [株号, 序号, 编号, 株次]
+page:
+  rotate: auto
+  min_cells: 30
+  rows_per_table: 10
+  bands: [[0.00, 0.56], [0.44, 1.00]]
+fields:
+  - key: zhu_gao
+    label: 株高
+    synonyms: [株高, 株高cm, 株高厘米, 株高（cm）]
+    type: int
+    range: [10, 120]
+  - key: gong_yi
+    label: 工艺长度
+    synonyms: [工艺长度, 工艺, 工艺长, 工艺长度cm]
+    type: int
+    range: [0, 90]
+  - key: fen_jing
+    label: 有效分茎
+    synonyms: [有效分茎, 分茎, 分茎数]
+    type: int
+    range: [0, 20]
+  - key: fen_zhi
+    label: 有效分枝
+    synonyms: [有效分枝, 分枝, 分枝数]
+    type: int
+    range: [0, 30]
+  - key: guo_shu
+    label: 单株果数
+    synonyms: [单株果数, 果数, 蒴果数, 桃数]
+    type: int
+    range: [0, 350]
+  - key: bu_shi
+    label: 不实果数
+    synonyms: [不实果数, 不实, 空果数, 秕果数]
+    type: int
+    range: [0, 100]
+constraints:
+  - id: tech_le_height
+    expr: gong_yi <= zhu_gao
+    desc: 工艺长度不应大于株高
+    severity: error
+  # 已用 100 行人工真值标定后下掉：该表的"不实"并非"果"的口径，
+  # 真值中违反 27%（中位比值 2.25，最大 15 倍）。见 tools/calibrate_constraints.py
+  # - id: filled_le_total
+  #   expr: bu_shi <= guo_shu
+  #   desc: 不实果数不应大于单株果数（真值证伪，停用）
+  #   severity: error
+  - id: branch_le_plant
+    expr: fen_zhi >= fen_jing - 2
+    desc: 有效分枝一般不少于有效分茎（分茎可退化）
+    severity: warn

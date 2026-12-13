@@ -1,0 +1,14 @@
+code: rapeseed
+crop: 油菜
+index: {name: 株号, range: [1, 10], synonyms: [株号, 序号, 编号]}
+page: {rotate: auto, min_cells: 30}
+fields:
+  - {key: zhu_gao, label: 株高, synonyms: [株高, 株高cm, 株高（cm）], range: [80, 220]}
+  - {key: fen_zhi, label: 一次有效分枝数, synonyms: [一次有效分枝数, 有效分枝, 分枝数], range: [2, 20]}
+  - {key: jiao_shu, label: 单株角果数, synonyms: [单株角果数, 角果数, 单株果数], range: [20, 500]}
+  - {key: jiao_li, label: 每角粒数, synonyms: [每角粒数, 角粒数, 每角粒], range: [8, 35]}
+  - {key: qian_li, label: 千粒重, synonyms: [千粒重, 千粒重g, 千粒重（g）], range: [2, 7]}
+constraints:
+  - {id: seed_le_pod, expr: "jiao_li <= 45", desc: 每角粒数上限（甘蓝型一般 <35）, severity: warn}
+  - {id: pod_le_branch, expr: "jiao_shu <= fen_zhi * 120", desc: 单株角果数与一次有效分枝数不相容, severity: warn}
+  - {id: tgw_range, expr: "qian_li >= 1.5 and qian_li <= 8", desc: 千粒重常见 2.5–5 g, severity: warn}

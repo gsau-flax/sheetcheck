@@ -1,0 +1,16 @@
+code: soybean
+crop: 大豆
+index: {name: 株号, range: [1, 10], synonyms: [株号, 序号, 编号]}
+page: {rotate: auto, min_cells: 30}
+fields:
+  - {key: zhu_gao, label: 株高, synonyms: [株高, 株高cm, 株高（cm）], range: [20, 130]}
+  - {key: jie_shu, label: 主茎节数, synonyms: [主茎节数, 节数, 茎节数], range: [5, 30]}
+  - {key: fen_zhi, label: 有效分枝数, synonyms: [有效分枝数, 分枝数, 分枝], range: [0, 12]}
+  - {key: jia_shu, label: 单株荚数, synonyms: [单株荚数, 荚数, 单株结荚], range: [0, 120]}
+  - {key: li_shu, label: 单株粒数, synonyms: [单株粒数, 粒数, 单株粒], range: [0, 300]}
+  - {key: bai_li, label: 百粒重, synonyms: [百粒重, 百粒重g, 百粒重（g）], range: [8, 40]}
+constraints:
+  - {id: seed_le_pod, expr: "li_shu <= jia_shu * 3.2", desc: 单株粒数不应超过单株荚数×3.2, severity: error}
+  - {id: hundred_range, expr: "bai_li >= 8 and bai_li <= 40", desc: 百粒重常见 10–30 g, severity: warn}
+  - {id: node_le_height, expr: "zhu_gao >= jie_shu * 1.5", desc: 株高与主茎节数不相容（节间过短）, severity: warn}
+  - {id: branch_bound, expr: "fen_zhi <= 12", desc: 有效分枝数上限, severity: warn}
