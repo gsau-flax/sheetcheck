@@ -2,11 +2,10 @@
 
 接口：
   GET  /api/job        当前任务包（items/pages/species）
-  GET  /api/decisions  全量裁决 {id: value}，用于跨设备续做
-  POST /api/decision   记录一格裁决 {id, value}；{id, remove:true} 撤销
+  POST /api/decision   记录一格人工裁决 {id, value}，落盘 decisions.jsonl
   GET  /api/status     进度与后端状态 {done, pending, queued, backend, inbox}
   POST /api/upload     原始字节流收照片，存 inbox/，md5 去重
-  GET  /api/export     导出 TSV（全部格 + status: done/skip/open）
+  GET  /api/export     导出 TSV（items + 已裁决）
 静态文件从本目录直出。
 """
 import hashlib

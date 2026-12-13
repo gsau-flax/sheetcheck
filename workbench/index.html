@@ -111,6 +111,8 @@ kbd{background:#f3f4f6;border:1px solid var(--line);border-bottom-width:2px;bord
       <div class="sub" id="t-sub">纸质表格转录复核 · 一屏一格</div>
     </div>
     <div class="grow"></div>
+    <a class="btn ghost" href="cut.html" data-i18n="cut" title="切格 / Cut">切格</a>
+    <button class="btn ghost" id="blindBtn" title="隐藏 OCR 读数">人工判读</button>
     <button class="btn ghost" id="lang" title="切换语言">EN</button>
     <button class="btn" id="uploadBtn" style="display:none" data-i18n="upload">上传照片</button>
     <input type="file" id="file" accept="image/*" multiple hidden>
@@ -191,12 +193,14 @@ const T = {
       skip:"跳过",saved:"已保存",done:"已裁决",left:"待核查",ctx:"同一株的其他字段","h-save":"保存","h-keep":"认可原值",
       "h-skip":"跳过","h-prev":"上一格","f-all":"全部","f-low":"低置信","f-miss":"缺失","f-pri":"风险优先",missing:"缺",low:"低",
       undo_t:"已撤销",invalid:"只能填数字",onlyopen:"只走未裁决",jumped:"已跳到下一格",
+      cut:"切格",blindOff:"人工判读",blindOn:"人工判读：开",manualJob:"人工判读",
       saved_t:"已保存", upload:"上传照片", uploading:"上传中", processing:"处理中", uploadDone:"处理完成",skip_t:"已跳过",exported:"台账已下载",allDone:"全部核查完成",prev:"上一格"},
   en:{title:"SheetCheck",sub:"Paper-to-table review · one cell per screen",export:"Export",save:"Save & next",
       keep:"OCR is right",skip:"Skip",saved:"Saved",done:"Reviewed",left:"Remaining",ctx:"Other fields, same plant",
       "h-save":"save","h-keep":"accept OCR","h-skip":"skip","h-prev":"previous","f-all":"All","f-low":"Low conf",
       "f-miss":"Missing","f-pri":"Risk-first",missing:"miss",low:"low",
       undo_t:"Undone",invalid:"Numbers only",onlyopen:"Skip reviewed",jumped:"Jumped ahead",saved_t:"Saved",skip_t:"Skipped",exported:"Export downloaded",
+      cut:"Cut",blindOff:"Blind read",blindOn:"Blind: on",manualJob:"Manual read",
       allDone:"All done",prev:"Previous"}
 };
 let lang = localStorage.getItem(LANG_KEY) || "zh";
@@ -204,8 +208,41 @@ let done = JSON.parse(localStorage.getItem(DONE_KEY) || "{}");
 let filter = "all", species = "all", idx = 0, view = [];
 let onlyOpen = localStorage.getItem("kz_onlyopen") !== "0";
 let hist = [];
+let manual = false;                                   // 人工判读作业（无 OCR）
+let blind = localStorage.getItem("kz_blind") === "1"; // 已有作业里也隐藏 OCR，避免先入为主
+let DONE_KEY_CUR = DONE_KEY;
 
 function t(k){ return (T[lang]||T.zh)[k] || k; }
+
+// 作物名与性状名的中英对照（键优先、标签兜底）
+const CROP_EN = {"胡麻":"Flax","水稻":"Rice","小麦":"Wheat","玉米":"Maize","大豆":"Soybean",
+                 "棉花":"Cotton","油菜":"Rapeseed","多作物":"Multi-crop","示例":"Demo","演示":"Demo"};
+const CROP_ZH = {"flax":"胡麻","rice":"水稻","wheat":"小麦","maize":"玉米","soybean":"大豆",
+                 "cotton":"棉花","rapeseed":"油菜","demo":"示例","manual":"人工","multi":"多作物"};
+const ZH2EN = {
+  "株高":"Plant height","工艺长度":"Technical length","有效分茎":"Basal stems","有效分枝":"Basal branches",
+  "有效分枝数":"Branching","主茎节数":"Main-stem nodes","单株荚数":"Pods per plant","单株粒数":"Seeds per plant",
+  "百粒重":"100-grain weight","穗长":"Spike length","有效穗数":"Fertile panicles","每穗总粒数":"Spikelets per panicle",
+  "每穗实粒数":"Filled grains per panicle","千粒重":"1000-grain weight","穗粒数":"Grains per spike",
+  "单株粒重":"Grain weight per plant","果枝数":"Fruiting branches","单株铃数":"Bolls per plant","铃重":"Boll weight",
+  "衣分":"Lint percentage","籽指":"Seed index","一次有效分枝数":"Primary branches","单株角果数":"Siliques per plant",
+  "每角粒数":"Seeds per silique","单株果数":"Capsules per plant","不实果数":"Sterile capsules","穗位高":"Ear height",
+  "茎粗":"Stem diameter","穗行数":"Kernel rows per ear","行粒数":"Kernels per row","株号":"Plant no."
+};
+const EN2ZH = Object.fromEntries(Object.entries(ZH2EN).map(([z, e]) => [e, z]));
+function pairLabel(s){
+  // 把任意一侧的性状名换成当前语言：先按中文键，再按英文反查
+  if (lang === "en") return ZH2EN[s] || s;
+  return EN2ZH[s] || s;
+}
+function labelOf(it){ return pairLabel(it.label || it.field || ""); }
+function ctxLabel(k){ return pairLabel(k); }
+function speciesLabel(it){
+  const raw = it.species || it.crop || it.code || "";
+  if (!raw) return "";
+  if (lang === "en") return CROP_EN[raw] || raw;
+  return CROP_ZH[raw] || raw;
+}
 function applyLang(){
   document.documentElement.lang = lang === "zh" ? "zh" : "en";
   document.getElementById("lang").textContent = lang === "zh" ? "EN" : "中";
@@ -263,25 +300,30 @@ function render(){
   const it = view[idx];
   const page = JOB.pages[it.page] || {};
   document.getElementById("loc").textContent =
-    `${it.species?it.species+" · ":""}${it.page.replace(it.code+"-","")} · `+
+    `${it.species?speciesLabel(it)+" · ":""}${it.page.replace(it.code+"-","")} · `+
     `${it.pos==="upper"?(lang==="zh"?"上表":"upper"):(lang==="zh"?"下表":"lower")} · ${it.row}` +
     ` · ${idx+1}/${n}`;
+  const hideRead = blind || manual;
   const cf = document.getElementById("conf");
   cf.textContent = `conf ${it.conf.toFixed(2)}`;
   cf.className = "tag " + (it.value===null?"bad":(it.conf<0.9?"warn":"ok"));
-  document.getElementById("field").textContent = it.label;
-  document.getElementById("ocr").textContent = (lang==="zh"?"OCR 读到：":"OCR reads: ") + (it.ocr || (lang==="zh"?"空":"empty"));
+  cf.style.display = manual ? "none" : "";
+  document.getElementById("field").textContent = labelOf(it);
+  const ocrEl = document.getElementById("ocr");
+  ocrEl.style.display = hideRead ? "none" : "";
+  ocrEl.textContent = (lang==="zh"?"OCR 读到：":"OCR reads: ") + (it.ocr || (lang==="zh"?"空":"empty"));
   const img = document.getElementById("crop");
   img.src = it.crop || "";
-  document.getElementById("val").value = done[it.id] !== undefined && done[it.id] !== null ? done[it.id] : (it.value ?? "");
+  document.getElementById("val").value = done[it.id] !== undefined && done[it.id] !== null
+    ? done[it.id] : (hideRead ? "" : (it.value ?? ""));
   // 上下文
   const ctx = it.context || {};
   const keys = Object.keys(ctx);
   const wrap = document.getElementById("ctxWrap");
   wrap.style.display = keys.length ? "block" : "none";
-  document.getElementById("ctx").innerHTML = keys.map(k=>`<tr><td>${k}</td><td>${ctx[k]||"—"}</td></tr>`).join("");
+  document.getElementById("ctx").innerHTML = keys.map(k=>`<tr><td>${ctxLabel(k)}</td><td>${ctx[k]||"—"}</td></tr>`).join("");
   // 整页定位
-  if (it.box && page.w){
+  if (it.box && page.w && !manual){
     const tw = document.getElementById("thumbWrap");
     tw.style.display = "block";
     document.getElementById("thumb").src = "thumbs/"+it.page+".jpg";
@@ -304,14 +346,14 @@ function renderList(){
     const dot = it.value===null ? "miss" : (it.conf<0.9?"low":"");
     return `<div class="item ${cls}" data-id="${it.id}" data-i="${i}">
       ${it.crop?`<img src="${it.crop}" loading="lazy" alt="">`:'<img alt="">'}
-      <div class="m"><div>${it.label} · ${it.page}</div><div>${it.pos==="upper"?"↑":"↓"} ${it.row} · ${it.ocr||"—"}</div></div>
+      <div class="m"><div>${labelOf(it)} · ${it.page}</div><div>${it.pos==="upper"?"↑":(it.pos==="lower"?"↓":"·")} ${it.row} · ${(manual||blind)?"":(it.ocr||"—")}</div></div>
       <span class="dot ${dot}"></span></div>`;
   }).join("");
   box.innerHTML = rows || `<div class="empty">${lang==="zh"?"没有待核查项":"Nothing to review"}</div>`;
   box.querySelectorAll(".item").forEach(el=>el.onclick=()=>{ idx=+el.dataset.i; render(); });
 }
 function persist(){
-  localStorage.setItem(DONE_KEY, JSON.stringify(done));
+  localStorage.setItem(DONE_KEY_CUR, JSON.stringify(done));
   if (location.protocol.startsWith("http")) {
     fetch("/api/decision",{method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify({id:view[idx]?.id, value:done[view[idx]?.id]})}).catch(()=>{});
@@ -334,7 +376,7 @@ function undo(){
   const id = hist.pop();
   if (!id) { toast(t("undo_t")); return; }
   delete done[id];
-  localStorage.setItem(DONE_KEY, JSON.stringify(done));
+  localStorage.setItem(DONE_KEY_CUR, JSON.stringify(done));
   if (location.protocol.startsWith("http")) {
     fetch("/api/decision",{method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify({id:id, remove:true})}).catch(()=>{});
@@ -400,7 +442,10 @@ function initSpecies(){
   if (!JOB.species || !JOB.species.length) return;
   bar.style.display = "flex";
   const chips = [{code:"all",crop:(lang==="zh"?"全部物种":"All")}].concat(JOB.species);
-  bar.innerHTML = chips.map((s,i)=>`<button class="chip ${i===0?"on":""}" data-s="${s.code}">${s.crop}</button>`).join("");
+  bar.innerHTML = chips.map((s,i)=>{
+    const name = s.code==="all" ? s.crop : speciesLabel({code:s.code, species:s.code, crop:s.crop});
+    return `<button class="chip ${i===0?"on":""}" data-s="${s.code}">${s.crop && lang==="zh" ? s.crop : name}</button>`;
+  }).join("");
   bar.querySelectorAll(".chip").forEach(c=>c.onclick=()=>{
     bar.querySelectorAll(".chip").forEach(x=>x.classList.remove("on"));
     c.classList.add("on"); species=c.dataset.s; idx=0; rebuild(); render();
@@ -467,12 +512,44 @@ async function mergeServer(){
     const srv = await (await fetch("/api/decisions")).json();
     let changed = false;
     for (const k in srv) if (done[k] === undefined) { done[k] = srv[k]; changed = true; }
-    if (changed) { localStorage.setItem(DONE_KEY, JSON.stringify(done)); rebuild(); render(); }
+    if (changed) { localStorage.setItem(DONE_KEY_CUR, JSON.stringify(done)); rebuild(); render(); }
   }catch(e){}
 }
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
   navigator.serviceWorker.register("sw.js").catch(()=>{});
 }
+const bb = document.getElementById("blindBtn");
+function paintBlind(){ bb.textContent = t(blind ? "blindOn" : "blindOff"); }
+bb.onclick = ()=>{ blind = !blind; localStorage.setItem("kz_blind", blind?"1":"0"); paintBlind(); render(); };
+
+// 人工判读作业：从 cut.html 存进 IndexedDB 的裁片直接读数（无 OCR）
+function loadManual(id){
+  const req = indexedDB.open("kz_manual", 1);
+  req.onupgradeneeded = ()=>{ req.result.createObjectStore("jobs", {keyPath:"id"}); };
+  req.onsuccess = ()=>{
+    const db = req.result;
+    const g = db.transaction("jobs","readonly").objectStore("jobs").get(id);
+    g.onsuccess = ()=>{
+      const rec = g.result;
+      if (!rec) { toast(lang==="zh"?"找不到这个切格任务":"Manual job not found"); return; }
+      manual = true;
+      JOB.items = rec.items.map(it=>({...it, crop: URL.createObjectURL(it.cropBlob), cropBlob: undefined}));
+      JOB.pages = {[rec.page]: {w: rec.w, h: rec.h}};
+      JOB.code = "manual"; JOB.crop = "manual"; JOB.species = [];
+      document.getElementById("speciesBar").style.display = "none";
+      DONE_KEY_CUR = "kz_done_manual_" + id;
+      done = JSON.parse(localStorage.getItem(DONE_KEY_CUR) || "{}");
+      document.getElementById("t-title").textContent = t("manualJob") + " · " + rec.page;
+      document.getElementById("t-sub").textContent = lang==="zh"
+        ? "只看裁片读数 · 一屏一格" : "crop only, no OCR · one cell per screen";
+      paintBlind(); rebuild(); render();
+    };
+  };
+}
+paintBlind();
+const _jobId = new URLSearchParams(location.search).get("job");
+if (_jobId) loadManual(_jobId);
+
 applyLang(); rebuild(); render(); mergeServer();
 </script>
 </body>

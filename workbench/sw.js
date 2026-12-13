@@ -1,6 +1,6 @@
 /* SheetCheck service worker: network-first for code, cache-first for images. */
-const C = 'kz-v3';
-const CORE = ['./', 'index.html', 'job.js', 'manifest.webmanifest', 'icons/icon-192.png'];
+const C = 'kz-v4';
+const CORE = ['./', 'index.html', 'cut.html', 'job.js', 'manifest.webmanifest', 'icons/icon-192.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(C).then(c => c.addAll(CORE)).then(() => self.skipWaiting()));

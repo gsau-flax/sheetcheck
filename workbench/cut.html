@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2563eb">
+<title>快速切格 · Cut &amp; Read</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#111827;--sub:#6b7280;--line:#e5e7eb;--brand:#2563eb;--bad:#dc2626}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+.app{max-width:1180px;margin:0 auto;padding:14px 14px 60px}
+header{display:flex;align-items:center;gap:12px;padding:6px 2px 12px;flex-wrap:wrap}
+.logo{width:34px;height:34px;border-radius:10px;background:linear-gradient(135deg,#2563eb,#60a5fa);
+  display:grid;place-items:center;color:#fff;font-weight:700;font-size:13px}
+h1{font-size:17px;margin:0}
+.sub{font-size:12px;color:var(--sub)}
+.grow{flex:1}
+.btn{padding:9px 14px;border-radius:11px;background:var(--card);border:1px solid var(--line);font-size:14px;cursor:pointer;color:inherit}
+.btn.primary{background:var(--brand);border-color:var(--brand);color:#fff}
+.card{background:var(--card);border-radius:16px;box-shadow:0 1px 2px rgba(16,24,40,.06),0 8px 24px rgba(16,24,40,.06);padding:16px}
+.grid2{display:grid;grid-template-columns:1fr 340px;gap:14px;align-items:start}
+@media (max-width:900px){.grid2{grid-template-columns:1fr}}
+canvas{width:100%;height:auto;display:block;border-radius:10px;border:1px solid var(--line);background:#fbfbfc;cursor:crosshair}
+.row{display:flex;gap:8px;align-items:center;margin:8px 0;font-size:13px;color:var(--sub)}
+.row label{min-width:74px}
+input[type=number],input[type=text],select{font:inherit;font-size:14px;padding:7px 9px;border:1px solid var(--line);
+  border-radius:9px;background:#fff;color:var(--ink);min-width:0;width:100%}
+input[type=number]{max-width:90px}
+.hint{font-size:12px;color:var(--sub);margin:6px 0 0}
+.tag{display:inline-block;font-size:12px;padding:3px 8px;border-radius:7px;background:#eff6ff;color:#1d4ed8}
+.drop{border:2px dashed #cbd5e1;border-radius:14px;padding:34px;text-align:center;color:var(--sub);font-size:14px;cursor:pointer}
+.drop.hot{border-color:var(--brand);background:#eff6ff}
+.stat{font-variant-numeric:tabular-nums;font-weight:650;color:var(--ink)}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="logo">✂</div>
+    <div>
+      <h1 id="t-title">快速切格 · 人工判读</h1>
+      <div class="sub" id="t-sub">拍照 → 定网格 → 一屏一格自己读数</div>
+    </div>
+    <div class="grow"></div>
+    <button class="btn" id="lang">EN</button>
+    <button class="btn" id="demo">试用示例页</button>
+    <a class="btn" href="index.html">返回工作台</a>
+  </header>
+
+  <div class="card" id="pickCard">
+    <div class="drop" id="drop">
+      <div id="dropText">点击选择照片，或把照片拖进来</div>
+      <div class="hint" id="dropHint">单页即可；表头、空白格不用管，切完在格子上点一下可排除</div>
+    </div>
+    <input type="file" id="file" accept="image/*" hidden>
+  </div>
+
+  <div class="grid2" id="work" hidden>
+    <div class="card">
+      <canvas id="cv"></canvas>
+      <p class="hint" id="canvasHint">点任意格子把它排除（空白格/污损格）；再点一次恢复。</p>
+    </div>
+    <aside class="card">
+      <div class="row"><label>半页数</label>
+        <select id="halves"><option value="1">1（整页一张表）</option><option value="2" selected>2（上下两张表）</option></select>
+      </div>
+      <div class="row"><label>每半页行数</label><input type="number" id="rows" value="10" min="1" max="40"></div>
+      <div class="row"><label>列数</label><input type="number" id="cols" value="6" min="1" max="12"></div>
+      <div class="row"><label>左/右边距%</label>
+        <input type="number" id="ml" value="4" min="0" max="40"><input type="number" id="mr" value="4" min="0" max="40"></div>
+      <div class="row"><label>上/下边距%</label>
+        <input type="number" id="mt" value="6" min="0" max="40"><input type="number" id="mb" value="6" min="0" max="40"></div>
+      <div class="row" style="display:block"><label style="display:block;margin-bottom:4px">列名（逗号分隔，可留空）</label>
+        <input type="text" id="names" value="株高,工艺长度,有效分茎,有效分枝,单株果数,不实果数" placeholder="株高,工艺长度,有效分茎,有效分枝,单株果数,不实果数"></div>
+      <div class="row"><label>页码/批次</label><input type="text" id="pageId" value="page-001"></div>
+      <p class="hint">将生成 <span class="stat" id="nCells">0</span> 格（已排除 <span class="stat" id="nSkip">0</span>）。</p>
+      <button class="btn primary" id="go" style="width:100%;padding:13px">生成裁片并开始判读</button>
+      <p class="hint">裁片存在本机浏览器（IndexedDB），判读时一屏一格、只显示裁片，不显示任何 OCR 结果。</p>
+    </aside>
+  </div>
+</div>
+<script>
+const T = {
+  zh:{title:"快速切格 · 人工判读",sub:"拍照 → 定网格 → 一屏一格自己读数",
+      drop:"点击选择照片，或把照片拖进来",
+      hint:"单页即可；表头、空白格不用管，切完在格子上点一下可排除",
+      canvasHint:"点任意格子把它排除（空白格/污损格）；再点一次恢复。"},
+  en:{title:"Cut & Read",sub:"photo → set the grid → read one cell per screen yourself",
+      drop:"Click to choose a photo, or drop one here",
+      hint:"One page is enough. Header rows and blank cells do not matter: click a cell to exclude it.",
+      canvasHint:"Click any cell to exclude it (blank or damaged); click again to bring it back."}
+};
+let lang = localStorage.getItem("kz_lang") || "zh";
+const t = k => (T[lang] || T.zh)[k] || k;
+function applyLang(){
+  document.documentElement.lang = lang === "zh" ? "zh" : "en";
+  document.getElementById("lang").textContent = lang === "zh" ? "EN" : "中";
+  document.getElementById("t-title").textContent = t("title");
+  document.getElementById("t-sub").textContent = t("sub");
+  document.getElementById("dropText").textContent = t("drop");
+  document.getElementById("dropHint").textContent = t("hint");
+  document.getElementById("canvasHint").textContent = t("canvasHint");
+}
+document.getElementById("lang").onclick = () => {
+  lang = lang === "zh" ? "en" : "zh"; localStorage.setItem("kz_lang", lang); applyLang();
+};
+
+const cv = document.getElementById("cv"), ctx = cv.getContext("2d");
+let img = null, imgURL = "", skipped = new Set(), cells = [], scale = 1;
+
+function nums(){
+  const g = id => Math.max(0, Math.min(40, Number(document.getElementById(id).value) || 0));
+  return {
+    halves: Number(document.getElementById("halves").value),
+    rows: Math.max(1, Number(document.getElementById("rows").value) || 10),
+    cols: Math.max(1, Number(document.getElementById("cols").value) || 6),
+    ml: g("ml") / 100, mr: g("mr") / 100, mt: g("mt") / 100, mb: g("mb") / 100
+  };
+}
+
+function buildCells(){
+  if (!img) return;
+  const p = nums(), W = img.naturalWidth, H = img.naturalHeight;
+  const x0 = W * p.ml, x1 = W * (1 - p.mr);
+  const yTop = H * p.mt, yBot = H * (1 - p.mb);
+  const bandH = (yBot - yTop) / p.halves;
+  const cw = (x1 - x0) / p.cols;
+  const names = document.getElementById("names").value.split(/[,，]/).map(s => s.trim());
+  cells = [];
+  for (let h = 0; h < p.halves; h++) {
+    const pos = p.halves === 2 ? (h === 0 ? "upper" : "lower") : "full";
+    const rowH = bandH / p.rows;
+    for (let r = 1; r <= p.rows; r++) {
+      for (let c = 1; c <= p.cols; c++) {
+        const bx = x0 + (c - 1) * cw, by = yTop + h * bandH + (r - 1) * rowH;
+        const box = [Math.round(bx), Math.round(by), Math.round(bx + cw), Math.round(by + rowH)];
+        const label = names[c - 1] || `Col ${c}`;
+        cells.push({key: `${pos}-${r}-${c}`, pos, row: r, col: c, field: `c${c}`, label, box});
+      }
+    }
+  }
+  draw();
+}
+
+function draw(){
+  if (!img) return;
+  const maxW = cv.parentElement.clientWidth - 2;
+  scale = Math.min(1, maxW / img.naturalWidth);
+  cv.width = Math.round(img.naturalWidth * scale);
+  cv.height = Math.round(img.naturalHeight * scale);
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  ctx.drawImage(img, 0, 0, cv.width, cv.height);
+  ctx.lineWidth = 1;
+  cells.forEach((c, i) => {
+    const [a, b, cc, d] = c.box;
+    const x = a * scale, y = b * scale, w = (cc - a) * scale, h = (d - b) * scale;
+    if (skipped.has(i)) {
+      ctx.fillStyle = "rgba(220,38,38,.18)"; ctx.fillRect(x, y, w, h);
+      ctx.strokeStyle = "rgba(220,38,38,.7)";
+    } else {
+      ctx.strokeStyle = "rgba(37,99,235,.55)";
+    }
+    ctx.strokeRect(x + .5, y + .5, w - 1, h - 1);
+  });
+  document.getElementById("nCells").textContent = cells.length - skipped.size;
+  document.getElementById("nSkip").textContent = skipped.size;
+}
+
+cv.onclick = e => {
+  const r = cv.getBoundingClientRect();
+  const px = (e.clientX - r.left) * (cv.width / r.width);
+  const py = (e.clientY - r.top) * (cv.height / r.height);
+  const i = cells.findIndex(c => {
+    const [a, b, cc, d] = c.box;
+    return px >= a * scale && px <= cc * scale && py >= b * scale && py <= d * scale;
+  });
+  if (i < 0) return;
+  skipped.has(i) ? skipped.delete(i) : skipped.add(i);
+  draw();
+};
+
+function loadImage(src, name){
+  const im = new Image();
+  im.onerror = () => { alert(lang==="zh" ? "示例页不可用：这个目录里没有 thumbs 图，请直接选一张照片。" : "No demo page here: choose a photo instead."); };
+  im.onload = () => {
+    img = im; imgURL = src; skipped.clear();
+    document.getElementById("work").hidden = false;
+    document.getElementById("pickCard").hidden = true;
+    if (name) document.getElementById("pageId").value = name.replace(/\.[^.]+$/, "");
+    buildCells();
+  };
+  im.src = src;
+}
+
+document.getElementById("drop").onclick = () => document.getElementById("file").click();
+document.getElementById("file").onchange = e => {
+  const f = e.target.files[0]; if (!f) return;
+  loadImage(URL.createObjectURL(f), f.name);
+};
+document.getElementById("demo").onclick = () => {
+  const pick = () => {
+    const pages = (window.KZ_JOB && window.KZ_JOB.pages) ? Object.keys(window.KZ_JOB.pages) : [];
+    loadImage("thumbs/" + (pages[0] || "demo-001") + ".jpg", pages[0] || "demo-001");
+  };
+  if (window.KZ_JOB) return pick();
+  const s = document.createElement("script");
+  s.src = "job.js"; s.onload = pick; s.onerror = pick;
+  document.head.appendChild(s);
+};
+["halves", "rows", "cols", "ml", "mr", "mt", "mb", "names"].forEach(id => {
+  document.getElementById(id).addEventListener("input", () => img && buildCells());
+});
+const drop = document.getElementById("drop");
+["dragover", "dragenter"].forEach(k => drop.addEventListener(k, e => { e.preventDefault(); drop.classList.add("hot"); }));
+["dragleave", "drop"].forEach(k => drop.addEventListener(k, e => { e.preventDefault(); drop.classList.remove("hot"); }));
+drop.addEventListener("drop", e => {
+  const f = e.dataTransfer.files[0];
+  if (f && f.type.startsWith("image/")) loadImage(URL.createObjectURL(f), f.name);
+});
+
+// ---------- IndexedDB ----------
+function openDB(){
+  return new Promise((res, rej) => {
+    const r = indexedDB.open("kz_manual", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("jobs", {keyPath: "id"});
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+async function saveJob(job){
+  const db = await openDB();
+  return new Promise((res, rej) => {
+    const tx = db.transaction("jobs", "readwrite");
+    tx.objectStore("jobs").put(job);
+    tx.oncomplete = () => res(true);
+    tx.onerror = () => rej(tx.error);
+  });
+}
+function cropBlob(box){
+  const [a, b, c, d] = box;
+  const w = c - a, h = d - b;
+  const off = document.createElement("canvas");
+  off.width = w; off.height = h;
+  off.getContext("2d").drawImage(img, a, b, w, h, 0, 0, w, h);
+  return new Promise(res => off.toBlob(res, "image/png"));
+}
+
+document.getElementById("go").onclick = async () => {
+  if (!cells.length) return;
+  const btn = document.getElementById("go");
+  btn.disabled = true; btn.textContent = "切割中…";
+  const pageId = document.getElementById("pageId").value.trim() || "page-001";
+  const keep = cells.filter((c, i) => !skipped.has(i));
+  const items = [];
+  for (const c of keep) {
+    const blob = await cropBlob(c.box);
+    items.push({
+      id: `${pageId}_${c.pos}_${c.row}_${c.field}`,
+      code: "manual", species: "manual", page: pageId,
+      pos: c.pos, row: c.row, field: c.field, label: c.label,
+      value: null, ocr: "", conf: 0,
+      cropBlob: blob, box: c.box, context: {}
+    });
+  }
+  const id = "m" + Date.now();
+  await saveJob({id, ts: Date.now(), page: pageId, w: img.naturalWidth, h: img.naturalHeight, items});
+  btn.textContent = "已生成，正在打开…";
+  location.href = `index.html?job=${encodeURIComponent(id)}`;
+};
+
+applyLang();
+</script>
+</body>
+</html>
