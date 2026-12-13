@@ -199,7 +199,7 @@ def main():
                 final, risk, why = v1, 0.02, ""
                 cnt["整格+内缩一致"] += 1
             elif v1 is not None and v1 == v3:
-                final, risk, why = v1, 0.12, ""
+                final, risk, why = v1, 0.04, ""
                 cnt["整格+CTC一致"] += 1
             elif v2 is not None and v2 == v3:
                 final, risk, why = v2, 0.30, "2of3"
