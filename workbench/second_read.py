@@ -101,7 +101,7 @@ def read_paths(paths, batch: int = 32, root: Path | None = None):
     return out
 
 
-def annotate(items, root: Path | None = None, hi: float = 0.99, lo: float = 0.90):
+def annotate(items, root: Path | None = None, hi: float = 0.99, lo: float = 0.90, adjust: bool = False):
     """给 items 写入 second / second_state，并按「二读」调整送审。
 
     规则（在 7 页人工真值上分桶标定过）：
@@ -123,10 +123,10 @@ def annotate(items, root: Path | None = None, hi: float = 0.99, lo: float = 0.90
         it["second_state"] = "same" if same else "diff"
         if same:
             n_same += 1
-            if conf >= lo and (it.get("risk") or 0) >= 0.05 and it.get("risk_why") in ("", "conf", None):
+            if adjust and conf >= lo and (it.get("risk") or 0) >= 0.05 and it.get("risk_why") in ("", "conf", None):
                 it["risk"], it["risk_why"] = 0.03, ""      # 两路互证，低置信不再是问题
         else:
             n_dis += 1
-            if conf < hi and (it.get("risk") or 0) < 0.6:
+            if adjust and conf < hi and (it.get("risk") or 0) < 0.6:
                 it["risk"], it["risk_why"] = 0.6, "disagree"
     return dict(same=n_same, diff=n_dis, none=n_none, err=_error)

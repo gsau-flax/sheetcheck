@@ -132,6 +132,20 @@ kbd{background:#f3f4f6;border:1px solid var(--line);border-bottom-width:2px;bord
   .hint{display:none}
   .hint.mobile{display:flex}
 }
+
+.anchor{position:fixed;inset:0;z-index:60;background:#0b1020;display:flex;flex-direction:column}
+.anchor[hidden]{display:none}
+.anchor-top{display:flex;align-items:center;gap:8px;padding:8px 10px;background:#111827;color:#fff;flex-wrap:wrap}
+.anchor-top b{font-size:14px}
+.anchor-top .chips{display:flex;gap:6px}
+.anchor-top .chip{background:#1f2937;color:#cbd5e1;border:0;padding:4px 10px;border-radius:999px;font-size:12px}
+.anchor-top .chip.on{background:#2563eb;color:#fff}
+.anchor-hint{flex:1;min-width:120px;font-size:12px;color:#93c5fd}
+.anchor-wrap{position:relative;flex:1;overflow:auto;display:flex;align-items:flex-start;justify-content:center;padding:6px}
+.anchor-wrap img{max-width:100%;height:auto;display:block;touch-action:manipulation}
+.anchor-wrap canvas{position:absolute;pointer-events:none}
+.tri{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px}
+.tri .tag{font-size:11px;padding:2px 8px;border-radius:999px}
 </style>
 </head>
 <body>
@@ -162,9 +176,11 @@ kbd{background:#f3f4f6;border:1px solid var(--line);border-bottom-width:2px;bord
         <span class="tag ok" id="state" style="display:none" data-i18n="saved">已保存</span>
         <button class="btn ghost tiny" id="pageBtn" title="看这张表在全页的位置">整页</button>
         <button class="btn ghost tiny" id="enhBtn" title="放大并增强对比，看清笔画">清晰化</button>
+        <button class="btn ghost tiny" id="anchorBtn" title="格子没对准时，点表格四角重新对格">对格</button>
       </div>
 
       <div class="judgebar" id="judgebar">—</div>
+      <div class="tri" id="third" style="display:none"></div>
 
       <div class="stage" id="stage"><img class="crop" id="crop" alt="cell"><canvas class="crop" id="enh" style="display:none"></canvas></div>
 
@@ -233,6 +249,24 @@ kbd{background:#f3f4f6;border:1px solid var(--line);border-bottom-width:2px;bord
     </aside>
   </div>
 </div>
+<div class="anchor" id="anchorOv" hidden>
+  <div class="anchor-top">
+    <b>对格</b>
+    <div class="chips" id="ancBand">
+      <button class="chip on" data-b="upper">上表</button>
+      <button class="chip" data-b="lower">下表</button>
+    </div>
+    <span class="anchor-hint" id="ancHint">依次点：左上 → 右上 → 右下 → 左下</span>
+    <button class="btn ghost tiny" id="ancUndo">撤一点</button>
+    <button class="btn ghost tiny" id="ancCancel">取消</button>
+    <button class="btn tiny" id="ancOk" disabled>确认对格</button>
+  </div>
+  <div class="anchor-wrap" id="ancWrap">
+    <img id="ancImg" alt="page">
+    <canvas id="ancCv"></canvas>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
 
 <div class="gate" id="gate" hidden>
@@ -338,6 +372,8 @@ let verdicts = JSON.parse(localStorage.getItem(VERDICT_KEY) || "{}");
 let editing = false;                                   // 判“错”后进入手填
 const POLICIES = ["auto95", "auto90", "0.1", "0.2", "0.3", "0.5", "1.0"];
 let POLICY = localStorage.getItem("kz_policy") || "auto95";
+// 旧版本存过 0.05 之类的阈值，和新策略名不兼容，认不出就回到默认，避免整页被判送审
+if (!["auto95", "auto90", "0.1", "0.2", "0.3", "0.5", "1.0"].includes(POLICY)) POLICY = "auto95";
 if (!POLICIES.includes(POLICY)) POLICY = "auto95";
 let reviewIds = new Set();
 
@@ -498,6 +534,7 @@ function rebuild(){
   view = JOB.items.filter(it=>{
     if (species !== "all" && it.code !== species) return false;
     if (pageSel !== "all" && it.page !== pageSel) return false;
+    if (onlyOpen && done[it.id] !== undefined) return false;
     if (filter==="auto") return isAuto(it);
     if (isAuto(it) && done[it.id] === undefined) return false;   // 模型已采纳的不进人工队列
     if (filter==="low") return it.risk !== undefined ? it.risk >= 0.25 : (it.value!==null && it.conf<0.9);
@@ -610,18 +647,34 @@ function render(){
   const valInput = document.getElementById("val");
   valInput.value = editing ? "" : (done[it.id] !== undefined && done[it.id] !== null
     ? done[it.id] : (hideRead ? "" : (it.value ?? "")));
-  // 二读（我们自己的 CTC 数字模型）：一致打勾，不一致就把另一个候选值递到手上
+  // 复读：同一格再用放大裁片读一次（与整页读是两条独立的读法）
   const secEl = document.getElementById("second");
-  if (it.second && !manual){
-    const same = it.second_state === "same";
-    secEl.textContent = (lang === "zh" ? "二读 " : "2nd ") + it.second + (same ? " ✓" : " ✗");
+  if (it.alt !== undefined && it.alt !== null && !manual){
+    const same = String(it.alt) === String(it.value);
+    secEl.textContent = (lang === "zh" ? "复读 " : "re-read ") + it.alt + (same ? " ✓" : " ✗");
     secEl.className = "tag " + (same ? "ok" : "warn");
     secEl.style.display = "";
     secEl.title = same ? "" : (lang === "zh" ? "点一下改用这个读数" : "tap to use this reading");
     secEl.style.cursor = same ? "default" : "pointer";
-    secEl.onclick = same ? null : ()=>{ valInput.value = it.second; valInput.focus(); };
+    secEl.onclick = same ? null : ()=>{ valInput.value = it.alt; valInput.focus(); };
   } else {
     secEl.style.display = "none"; secEl.onclick = null;
+  }
+  // 三路判读结果：整格 / 内缩 / 自训练 CTC
+  const tw3 = document.getElementById("third");
+  if (tw3){
+    const has3 = (it.r1 !== undefined || it.r2 !== undefined || it.r3 !== undefined) && !manual;
+    if (has3){
+      const fmt = (v)=> (v===undefined||v===null||v==="") ? "空" : v;
+      const mark = (v)=> v===String(it.value) ? "ok" : "warn";
+      tw3.innerHTML =
+        `<span class="tag ${mark(it.r1)}">整格 ${fmt(it.r1)}</span>` +
+        `<span class="tag ${mark(it.r2)}">内缩 ${fmt(it.r2)}</span>` +
+        `<span class="tag ${mark(it.r3)}">CTC ${fmt(it.r3)}</span>` +
+        (it.risk_why==="3diff" ? `<span class="tag warn">三票不一致</span>`
+          : it.risk_why==="outrange" ? `<span class="tag warn">超合理范围</span>` : "");
+      tw3.style.display = "flex";
+    } else { tw3.style.display = "none"; }
   }
   // 上下文
   const ctx = it.context || {};
@@ -1020,5 +1073,158 @@ paintPageBtn();
   };
 })();
 </script>
+<script>
+(function(){
+  const ov=document.getElementById("anchorOv"), img=document.getElementById("ancImg"),
+        cv=document.getElementById("ancCv"), wrap=document.getElementById("ancWrap"),
+        hint=document.getElementById("ancHint"), okBtn=document.getElementById("ancOk");
+  let page=null, band="upper", pts=[], grid=null, busy=false, drag=-1;
+
+  function curPage(){
+    try{ const it=view[idx]; return it? it.page : null; }catch(e){ return null; }
+  }
+  function box(){
+    const r=img.getBoundingClientRect();
+    return {r:r, s:img.naturalWidth/r.width};
+  }
+  function sizeCv(){
+    cv.width=img.clientWidth; cv.height=img.clientHeight;
+    cv.style.left=img.offsetLeft+"px"; cv.style.top=img.offsetTop+"px";
+    paint();
+  }
+  function paint(){
+    const g=cv.getContext("2d"); g.clearRect(0,0,cv.width,cv.height);
+    if(!grid) return;
+    const k=cv.width/img.naturalWidth;
+    g.lineWidth=1.2; g.strokeStyle="#22d3ee";
+    (grid.v||[]).forEach(function(s){
+      g.beginPath(); g.moveTo(s[0][0]*k,s[0][1]*k); g.lineTo(s[1][0]*k,s[1][1]*k); g.stroke(); });
+    g.strokeStyle="#34d399"; g.lineWidth=1;
+    (grid.h||[]).forEach(function(s){
+      g.beginPath(); g.moveTo(s[0][0]*k,s[0][1]*k); g.lineTo(s[1][0]*k,s[1][1]*k); g.stroke(); });
+    // 四角手柄
+    pts.forEach(function(p,i){
+      g.beginPath(); g.arc(p[0]*k,p[1]*k,9,0,7);
+      g.fillStyle="rgba(249,115,22,.95)"; g.fill();
+      g.strokeStyle="#fff"; g.lineWidth=2; g.stroke();
+      g.fillStyle="#fff"; g.font="bold 12px sans-serif";
+      g.fillText(String(i+1), p[0]*k+11, p[1]*k-9);
+    });
+  }
+  async function preview(){
+    if(pts.length!==4){ grid=null; paint(); return; }
+    try{
+      const r=await (await fetch("/api/preview",{method:"POST",
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({page:page,band:band,pts:pts})})).json();
+      if(r.ok){ grid=r.grid; paint(); hint.textContent="看着格子：对得上就「确认」，不齐就拖动四个橙点"; }
+    }catch(e){}
+  }
+  function hit(e){
+    const b=box(); const k=b.s;
+    let best=-1, bd=1e9;
+    pts.forEach(function(p,i){
+      const x=b.r.left+p[0]/k, y=b.r.top+p[1]/k;
+      const d=Math.hypot(e.clientX-x, e.clientY-y);
+      if(d<bd){ bd=d; best=i; }
+    });
+    return bd<38 ? best : -1;
+  }
+  function pos(e){
+    const b=box(); const k=b.s;
+    return [Math.round((e.clientX-b.r.left)*k), Math.round((e.clientY-b.r.top)*k)];
+  }
+  function down(e){
+    if(busy) return;
+    const i=hit(e);
+    if(i>=0){ drag=i; wrap.setPointerCapture(e.pointerId); e.preventDefault(); }
+  }
+  function move(e){
+    if(drag<0) return;
+    pts[drag]=pos(e); paint(); e.preventDefault();
+  }
+  function up(e){
+    if(drag<0) return;
+    drag=-1; preview();
+  }
+  function tap(e){
+    if(busy||drag>=0) return;
+    if(hit(e)>=0) return;
+    if(pts.length>=4){ pts=[]; grid=null; }
+    pts.push(pos(e));
+    paint();
+    const tips=["左上：第1行第1列（株高）左上角","右上：第1行第6列（不实果数）右上角",
+                "右下：第10行第6列右下角","左下：第10行第1列左下角"];
+    hint.textContent = pts.length<4 ? ("下一个 "+tips[pts.length]) : "四点已就位";
+    if(pts.length===4) preview(); else okBtn.disabled=true;
+  }
+  function close(){ ov.hidden=true; }
+  function open(){
+    page=curPage();
+    if(!page){ toast("先在列表里选一格，才知道要校哪一页"); return; }
+    band="upper"; pts=[]; grid=null; busy=false; okBtn.disabled=true;
+    hint.textContent="加载这张表的默认四角…";
+    document.querySelectorAll("#ancBand .chip").forEach(function(c){c.classList.toggle("on", c.dataset.b==="upper");});
+    img.onload=async function(){
+      sizeCv();
+      try{
+        const r=await (await fetch("/api/corners?key="+encodeURIComponent(page))).json();
+        const q=r&&r.bands&&r.bands[band];
+        if(q&&q.length===4){ pts=q.map(function(p){return [Math.round(p[0]),Math.round(p[1])];}); paint(); preview(); }
+      }catch(e){}
+    };
+    img.src="/api/pageimg?key="+encodeURIComponent(page)+"&t="+Date.now();
+    ov.hidden=false;
+  }
+  document.getElementById("anchorBtn").onclick=open;
+  document.getElementById("ancCancel").onclick=close;
+  document.getElementById("ancUndo").onclick=function(){
+    pts.pop(); grid=null; paint(); okBtn.disabled=true; hint.textContent="已撤回一点，当前 "+pts.length+" 点";
+  };
+  async function loadBand(b){
+    band=b;
+    document.querySelectorAll("#ancBand .chip").forEach(function(k){k.classList.toggle("on",k.dataset.b===b);});
+    pts=[]; grid=null; paint(); okBtn.disabled=true;
+    try{
+      const r=await (await fetch("/api/corners?key="+encodeURIComponent(page))).json();
+      const q=r&&r.bands&&r.bands[b];
+      if(q&&q.length===4){
+        pts=q.map(function(p){return [Math.round(p[0]),Math.round(p[1])];});
+        paint(); preview();
+      }else{
+        hint.textContent="这张"+(b==="upper"?"上表":"下表")+"还没有默认四角，请点 4 个角";
+      }
+    }catch(e){}
+  }
+  document.querySelectorAll("#ancBand .chip").forEach(function(c){
+    c.onclick=function(){ loadBand(c.dataset.b); };
+  });
+  wrap.addEventListener("pointerdown", down);
+  wrap.addEventListener("pointermove", move);
+  wrap.addEventListener("pointerup", up);
+  wrap.addEventListener("click", tap);
+  window.addEventListener("resize", function(){ if(!ov.hidden) sizeCv(); });
+  okBtn.onclick=async function(){
+    if(pts.length!==4||busy) return;
+    busy=true; okBtn.disabled=true; hint.textContent="按这四条边切格，三路判读在后台跑…";
+    try{
+      const res=await fetch("/api/anchor",{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({page:page,band:band,pts:pts})});
+      const r=await res.json();
+      if(!r.ok){ hint.textContent="失败："+(r.err||"未知"); busy=false; okBtn.disabled=false; return; }
+      busy=false;
+      if(band==="upper"){
+        hint.textContent="上表已切 "+r.cells+" 格。若下面还有一张表，切到「下表」对齐后确认；没有就点取消";
+        await loadBand("lower");
+      }else{
+        hint.textContent="已切 "+r.cells+" 格，页面即将刷新…";
+        setTimeout(function(){ location.reload(); }, 1200);
+      }
+    }catch(e){ hint.textContent="网络错误："+e.message; busy=false; okBtn.disabled=false; }
+  };
+})();
+</script>
+
 </body>
 </html>
+

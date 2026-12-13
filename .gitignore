@@ -6,3 +6,14 @@ __pycache__/
 *.pyc
 .DS_Store
 .demopid
+
+# 真实考种数据不入库（仅本地/内网）
+workbench/crops/0*
+workbench/crops/1*
+workbench/crops/2*
+workbench/crops/u1*
+workbench/crops/u3*
+workbench/job.json
+workbench/job.js
+workbench/thumbs/
+

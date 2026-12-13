@@ -15,6 +15,7 @@ import json
 import os
 import queue
 import socket
+import subprocess
 import socketserver
 import sys
 import threading
@@ -47,6 +48,20 @@ if BACKEND:
     sys.path.insert(0, str(ROOT.parent / "ocr"))
 
 
+def _start_read(page: str):
+    """对格完成后，后台跑三路判读（整格/内缩/CTC），不阻塞界面。"""
+    def run():
+        try:
+            env = os.environ.copy()
+            env["PYTHONPATH"] = str(ROOT.parent / "ocr") + os.pathsep + str(ROOT)
+            subprocess.run([sys.executable, str(ROOT / "threeway.py"),
+                            "--pages", page, "--write"],
+                           cwd=str(ROOT), env=env, timeout=3600)
+        except Exception:
+            traceback.print_exc()
+    threading.Thread(target=run, daemon=True).start()
+
+
 def crop_cfg(code: str):
     """按作物代码取配置，配置只在第一次加载。"""
     code = code if (CFG_DIR / ("%s.yaml" % code)).exists() else "flax"
@@ -57,65 +72,19 @@ def crop_cfg(code: str):
 
 
 def process_upload(photo, pid: str, code: str) -> int:
-    """识别一页、切出存疑格，并合进当前作业包。返回该页格子数。"""
-    from PIL import Image
-    from kz.pipeline import process_page
+    """识别一页、切格（按行下标取框，保证每格都有图），并合进当前作业包。"""
+    import jobbuild
 
     cfg = crop_cfg(code)
-    pr = process_page(cfg, photo, pid)
-    im = Image.open(photo).convert("RGB")
-    W, H = im.size
-    scale = 760.0 / max(W, 1)
-    thumb = im.resize((760, max(1, int(H * scale))), Image.LANCZOS)
-    (ROOT / "thumbs").mkdir(exist_ok=True)
-    thumb.save(ROOT / "thumbs" / ("%s.jpg" % pid), quality=82)
-
-    (ROOT / "crops").mkdir(exist_ok=True)
-    labels = {f.key: f.label for f in cfg.fields}
-    boxes = {(g["pos"], g["row"], g["col"]): (g["x0"], g["y0"], g["x1"], g["y1"])
-             for g in pr.grid}
-    rows = {}
-    for rec in pr.records:
-        rows.setdefault((rec.pos, rec.row), {})[rec.field] = rec.text or ""
-
-    items = []
-    for rec in pr.records:
-        box = boxes.get((rec.pos, rec.row - 1, rec.col)) or boxes.get((rec.pos, rec.row, rec.col))
-        cid = "%s_%s_%s_%s" % (pid, rec.pos, rec.row, rec.field)
-        rel = ""
-        if box:
-            x0, y0, x1, y1 = [int(round(v)) for v in box]
-            x0, y0 = max(0, x0), max(0, y0)
-            x1, y1 = min(W, max(x1, x0 + 4)), min(H, max(y1, y0 + 4))
-            im.crop((x0, y0, x1, y1)).save(ROOT / "crops" / ("%s.jpg" % cid), quality=90)
-            rel = "crops/%s.jpg" % cid
-        ctx = {labels.get(k, k): v for k, v in rows.get((rec.pos, rec.row), {}).items() if k != rec.field}
-        items.append(dict(
-            id=cid, page=pid, pos=rec.pos, row=rec.row, field=rec.field,
-            label=labels.get(rec.field, rec.field), ocr=rec.text,
-            value=rec.value, conf=round(float(rec.conf), 3), crop=rel,
-            box=[round(v * scale, 1) for v in box] if box else None,
-            context=ctx, species=cfg.crop, code=cfg.code,
-        ))
-
-    # 第二读：用自己训的 CTC 数字模型复核一遍；两路不一致的格直接进送审
-    try:
-        import second_read
-        st = second_read.annotate(items, root=ROOT)
-        (ROOT / "upload_log.txt").open("a", encoding="utf-8").write(
-            "%s second_read %s\n" % (pid, st))
-    except Exception:
+    items, meta = jobbuild.build_page(cfg, photo, pid, ROOT / "crops", ROOT / "thumbs")
+    n_nocrop = sum(1 for it in items if not it.get("crop"))
+    if n_nocrop:
         (ROOT / "upload_errors.log").open("a", encoding="utf-8").write(
-            "%s second_read failed\n%s\n" % (pid, traceback.format_exc()))
+            "%s %d cells without crop\n" % (pid, n_nocrop))
 
     with _lock:
         job = load_job()
-        if not job.get("items"):
-            job = dict(crop=cfg.crop, code=cfg.code, species=cfg.crop,
-                       fields=[dict(key=f.key, label=f.label) for f in cfg.fields],
-                       pages={}, items=[])
-        job.setdefault("pages", {})[pid] = dict(w=760, h=thumb.height,
-                                                skew=0.0, rot=0, flipped=False)
+        job = jobbuild.merge(job, pid, items, meta, cfg)
         job["items"] = [it for it in job["items"] if it.get("page") != pid] + items
         job["items"].sort(key=lambda d: (d.get("page", ""), d.get("pos", ""), d.get("row", 0)))
         JOB_JSON.write_text(json.dumps(job, ensure_ascii=False), encoding="utf-8")
@@ -211,8 +180,39 @@ class H(http.server.SimpleHTTPRequestHandler):
         n = int(self.headers.get("Content-Length") or 0)
         return self.rfile.read(n) if n else b""
 
+    def _page_image(self, key):
+        """把整页原图按 key 找出来（pages/ 或 uploads/）。"""
+        cands = [ROOT.parent / "pages" / f"{key}.jpg"]
+        if key.startswith("u"):
+            cands.insert(0, UPLOADS / f"{key[1:]}.jpg")
+        for c in cands:
+            if c.exists():
+                return c
+        return None
+
     def do_GET(self):
         p = urlparse(self.path).path
+        q = parse_qs(urlparse(self.path).query)
+        if p == "/api/pageimg":
+            key = (q.get("key") or [""])[0]
+            f = self._page_image(key)
+            if not f:
+                return self._json({"ok": False, "err": "no page"}, 404)
+            data = f.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        if p == "/api/corners":
+            key = (q.get("key") or [""])[0]
+            try:
+                d = json.loads((ROOT / "anchors.json").read_text(encoding="utf-8"))
+                return self._json({"ok": True, "bands": d.get(key, {})})
+            except Exception as e:
+                return self._json({"ok": False, "err": str(e)}, 500)
         if p == "/api/job":
             return self._json(load_job())
         if p == "/api/status":
@@ -266,6 +266,42 @@ class H(http.server.SimpleHTTPRequestHandler):
                     f.write(json.dumps(rec, ensure_ascii=False) + "\n")
             return self._json({"ok": True})
 
+        if p == "/api/preview":
+            try:
+                d = json.loads(self._body().decode("utf-8") or "{}")
+            except Exception:
+                return self._json({"ok": False, "err": "bad json"}, 400)
+            page, band, pts = d.get("page"), d.get("band"), d.get("pts")
+            if not page or not pts or len(pts) != 4:
+                return self._json({"ok": False, "err": "need page/4 pts"}, 400)
+            try:
+                import anchor4 as A4
+                return self._json({"ok": True, "grid": A4.grid_page(pts)})
+            except Exception as e:
+                traceback.print_exc()
+                return self._json({"ok": False, "err": str(e)}, 500)
+
+        if p == "/api/anchor":
+            try:
+                d = json.loads(self._body().decode("utf-8") or "{}")
+            except Exception:
+                return self._json({"ok": False, "err": "bad json"}, 400)
+            page, band, pts = d.get("page"), d.get("band"), d.get("pts")
+            if not page or band not in ("upper", "lower") or not pts or len(pts) != 4:
+                return self._json({"ok": False, "err": "need page/band/4 pts"}, 400)
+            try:
+                import anchor4 as A4
+                r = A4.build(page, {band: pts}, inset=float(d.get("inset", 6)))
+                if not r["cells"]:
+                    return self._json({"ok": False, "err": "no cells"}, 400)
+                A4.write_job(page, r)
+                _start_read(page)
+                return self._json({"ok": True, "cells": len(r["cells"]), "page": page,
+                                   "band": band})
+            except Exception as e:
+                traceback.print_exc()
+                return self._json({"ok": False, "err": str(e)}, 500)
+
         if p == "/api/upload":
             name = unquote((q.get("name") or ["photo.jpg"])[0])
             code = (q.get("code") or ["flax"])[0]
@@ -305,3 +341,4 @@ if __name__ == "__main__":
         print("手机：  http://%s:%d/   （同一 Wi-Fi）" % (lan_ip(), PORT))
         print("识别后端 kz：%s" % ("已安装" if BACKEND else "未安装（照片入 inbox 排队）"))
         s.serve_forever()
+
