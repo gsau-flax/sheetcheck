@@ -157,6 +157,7 @@ kbd{background:#f3f4f6;border:1px solid var(--line);border-bottom-width:2px;bord
       <div class="meta">
         <span class="tag" id="loc">—</span>
         <span class="tag" id="conf">—</span>
+        <span class="tag warn" id="why" style="display:none"></span>
         <span class="tag ok" id="state" style="display:none" data-i18n="saved">已保存</span>
         <button class="btn ghost tiny" id="pageBtn" title="看这张表在全页的位置">整页</button>
       </div>
@@ -437,7 +438,7 @@ function rebuild(){
     if (species !== "all" && it.code !== species) return false;
     if (filter==="auto") return isAuto(it);
     if (isAuto(it) && done[it.id] === undefined) return false;   // 模型已采纳的不进人工队列
-    if (filter==="low") return it.value!==null && it.conf<0.9;
+    if (filter==="low") return it.risk !== undefined ? it.risk >= 0.25 : (it.value!==null && it.conf<0.9);
     if (filter==="miss") return it.value===null;
     return true;
   });
@@ -509,6 +510,16 @@ function render(){
   cf.textContent = `conf ${it.conf.toFixed(2)}`;
   cf.className = "tag " + (it.value===null?"bad":(it.conf<0.9?"warn":"ok"));
   cf.style.display = manual ? "none" : "";
+  // 为什么被送审（模型侧的理由，不是结论）
+  const whyEl = document.getElementById("why");
+  const WHY = (lang==="zh"?{blank:"空格", text:"非数字", leading0:"前导0", range:"超出范围",
+              mad:"量级离群", mad2:"偏离中位", zero:"罕见0", c_tech:"工艺>株高",
+              c_branch:"分枝<分茎", conf:"置信低"}:{blank:"blank", text:"not a number",
+              leading0:"leading 0", range:"out of range", mad:"magnitude outlier", mad2:"off median",
+              zero:"rare zero", c_tech:"tech>height", c_branch:"branch<stem", conf:"low conf"});
+  const whyKey = it.risk_why || "";
+  if (whyKey && WHY[whyKey] && !manual){ whyEl.textContent = WHY[whyKey]; whyEl.style.display = ""; }
+  else { whyEl.style.display = "none"; }
   document.getElementById("field").textContent = labelOf(it);
   const ocrEl = document.getElementById("ocr");
   ocrEl.style.display = hideRead ? "none" : "";
