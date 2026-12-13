@@ -261,13 +261,43 @@ let REVIEW_SHARE = Number(localStorage.getItem("kz_share") || 0.5);
 if (!SHARES.includes(REVIEW_SHARE)) REVIEW_SHARE = 0.5;
 let reviewIds = new Set();
 
+// 每列的典型值（中位数/MAD），用来抓“量级离谱”的错读
+let _stats = null;
+function statsOf(it){
+  if (!_stats){
+    _stats = {}; const by = {};
+    JOB.items.forEach(x=>{
+      if (x.value === null || x.value === undefined) return;
+      const k = (x.code||"") + "|" + (x.field||"");
+      (by[k] = by[k] || []).push(Number(x.value));
+    });
+    for (const k in by){
+      const a = by[k].filter(v=>isFinite(v)).sort((p,q)=>p-q);
+      if (!a.length) continue;
+      const med = a[Math.floor(a.length/2)];
+      const dev = a.map(v=>Math.abs(v-med)).sort((p,q)=>p-q);
+      _stats[k] = {med, mad: dev[Math.floor(dev.length/2)] || 0};
+    }
+  }
+  return _stats[(it.code||"") + "|" + (it.field||"")] || null;
+}
 function riskOf(it){
-  if (it.risk !== undefined && it.risk !== null) return it.risk;
   if (it.value === null || it.value === undefined) return 1;
-  return 1 - (it.conf || 0);
+  let r = (it.risk !== undefined && it.risk !== null) ? it.risk : (1 - (it.conf || 0));
+  const v = Number(it.value);
+  if (!isFinite(v)) return 1;
+  if (v === 0) r += 0.15;                                  // 0 常见于漏读
+  const st = statsOf(it);
+  if (st && st.mad > 0){
+    const d = Math.abs(v - st.med);
+    if (d > 4 * st.mad) r += 0.25;                          // 量级明显不对
+    else if (d > 2.5 * st.mad) r += 0.10;
+  }
+  return Math.min(r, 1.2);
 }
 // 按风险从高到低取前 REVIEW_SHARE 作为“送人工”，其余由模型直接采纳
 function computeReview(){
+  _stats = null;
   reviewIds = new Set();
   const cand = JOB.items.filter(it => it.value !== null && it.value !== undefined);
   const k = Math.round(cand.length * REVIEW_SHARE);
