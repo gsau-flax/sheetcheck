@@ -98,6 +98,16 @@ def process_upload(photo, pid: str, code: str) -> int:
             context=ctx, species=cfg.crop, code=cfg.code,
         ))
 
+    # 第二读：用自己训的 CTC 数字模型复核一遍；两路不一致的格直接进送审
+    try:
+        import second_read
+        st = second_read.annotate(items, root=ROOT)
+        (ROOT / "upload_log.txt").open("a", encoding="utf-8").write(
+            "%s second_read %s\n" % (pid, st))
+    except Exception:
+        (ROOT / "upload_errors.log").open("a", encoding="utf-8").write(
+            "%s second_read failed\n%s\n" % (pid, traceback.format_exc()))
+
     with _lock:
         job = load_job()
         if not job.get("items"):

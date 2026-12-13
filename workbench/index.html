@@ -175,6 +175,7 @@ kbd{background:#f3f4f6;border:1px solid var(--line);border-bottom-width:2px;bord
       <div class="fieldhead">
         <span class="name" id="field">—</span>
         <span class="ocr" id="ocr"></span>
+        <span class="tag" id="second" style="display:none"></span>
       </div>
 
       <div class="inputrow" id="valRow">
@@ -222,7 +223,9 @@ kbd{background:#f3f4f6;border:1px solid var(--line);border-bottom-width:2px;bord
           <button class="chip" data-f="miss" data-i18n="f-miss">缺失</button>
           <button class="chip" data-f="pri" data-i18n="f-pri">风险优先</button>
           <button class="chip" data-f="auto" data-i18n="f-auto">模型采纳</button>
+          <button class="chip" data-f="sec" data-i18n="f-sec">二读异议</button>
         </div>
+        <div class="filters" id="pageBar"></div>
         <label class="onlyopen"><input type="checkbox" id="onlyOpen" checked> <span data-i18n="onlyopen">只走未裁决</span></label>
         <div class="share"><span data-i18n="shareLbl">送审策略</span><select id="shareSel"></select></div>
         <div class="list" id="list"></div>
@@ -306,7 +309,7 @@ const T = {
       cut:"切格",blindOff:"人工判读",blindOn:"人工判读：开",manualJob:"人工判读",
       copy:"复制",copied:"已复制到剪贴板","h-swipe":"左滑跳过 · 上滑认可 · 点图放大",
       next:"下一格 →", undo:"撤销",
-      autoN:"模型采纳",revN:"送人工",shareLbl:"送人工比例","f-auto":"模型采纳",corrected:"输入正确值，回车保存；空回车只记错",rejected:"已记错",
+      autoN:"模型采纳",revN:"送人工",shareLbl:"送人工比例","f-auto":"模型采纳","f-sec":"二读异议",corrected:"输入正确值，回车保存；空回车只记错",rejected:"已记错",
       saved_t:"已保存", upload:"上传照片", uploading:"上传中", processing:"处理中", uploadDone:"处理完成",skip_t:"已跳过",exported:"台账已下载",allDone:"全部核查完成",prev:"上一格"},
   en:{title:"SheetCheck",sub:"Paper-to-table review · one cell per screen",export:"Export",save:"Save",
       keep:"✓ Right",no:"✗ Wrong",skip:"Skip",saved:"Saved",done:"Judged",left:"To judge",ctx:"Other fields, same plant",
@@ -316,12 +319,12 @@ const T = {
       cut:"Cut",blindOff:"Blind read",blindOn:"Blind: on",manualJob:"Manual read",
       copy:"Copy",copied:"Copied to clipboard","h-swipe":"swipe left to skip · swipe up to accept · tap to zoom",
       next:"Next →", undo:"Undo",
-      autoN:"Auto-accepted",revN:"To review",shareLbl:"Review share","f-auto":"Auto-accepted",corrected:"Type the correct value, Enter to save; Enter on empty just marks it wrong",rejected:"Marked wrong",
+      autoN:"Auto-accepted",revN:"To review",shareLbl:"Review share","f-auto":"Auto-accepted","f-sec":"2nd-read differs",corrected:"Type the correct value, Enter to save; Enter on empty just marks it wrong",rejected:"Marked wrong",
       allDone:"All done",prev:"Previous"}
 };
 let lang = localStorage.getItem("kz_lang2") || "zh";
 let done = JSON.parse(localStorage.getItem(DONE_KEY) || "{}");
-let filter = "all", species = "all", idx = 0, view = [];
+let filter = "all", species = "all", pageSel = "all", idx = 0, view = [];
 let onlyOpen = localStorage.getItem("kz_onlyopen") !== "0";
 let hist = [];
 let manual = false;                                   // 人工判读作业（无 OCR）
@@ -494,10 +497,12 @@ function toast(msg){ const el=document.getElementById("toast"); el.textContent=m
 function rebuild(){
   view = JOB.items.filter(it=>{
     if (species !== "all" && it.code !== species) return false;
+    if (pageSel !== "all" && it.page !== pageSel) return false;
     if (filter==="auto") return isAuto(it);
     if (isAuto(it) && done[it.id] === undefined) return false;   // 模型已采纳的不进人工队列
     if (filter==="low") return it.risk !== undefined ? it.risk >= 0.25 : (it.value!==null && it.conf<0.9);
     if (filter==="miss") return it.value===null;
+    if (filter==="sec") return it.second_state==="diff";
     return true;
   });
   if (filter === "pri") {
@@ -531,6 +536,21 @@ function preload(i){
   _pf.add(it.crop);
   const im = new Image(); im.decoding = "async"; im.src = it.crop;
 }
+function buildPageBar(){
+  const bar = document.getElementById("pageBar");
+  const pages = [...new Set(JOB.items.map(it=>it.page))].sort();
+  if (pages.length < 2){ bar.style.display = "none"; return; }
+  bar.style.display = "";
+  bar.innerHTML = [`<button class="chip ${pageSel==="all"?"on":""}" data-p="all">全部页</button>`]
+    .concat(pages.map(p=>{
+      const n = JOB.items.filter(it=>it.page===p).length;
+      return `<button class="chip ${pageSel===p?"on":""}" data-p="${p}">${p}·${n}</button>`;
+    })).join("");
+  bar.querySelectorAll("[data-p]").forEach(b=>b.onclick=()=>{
+    pageSel = b.dataset.p; idx = 0; buildPageBar(); rebuild(); render();
+  });
+}
+
 function render(){
   const n = view.length;
   const nAuto = JOB.items.filter(it=>isAuto(it) && done[it.id]===undefined).length;
@@ -590,6 +610,19 @@ function render(){
   const valInput = document.getElementById("val");
   valInput.value = editing ? "" : (done[it.id] !== undefined && done[it.id] !== null
     ? done[it.id] : (hideRead ? "" : (it.value ?? "")));
+  // 二读（我们自己的 CTC 数字模型）：一致打勾，不一致就把另一个候选值递到手上
+  const secEl = document.getElementById("second");
+  if (it.second && !manual){
+    const same = it.second_state === "same";
+    secEl.textContent = (lang === "zh" ? "二读 " : "2nd ") + it.second + (same ? " ✓" : " ✗");
+    secEl.className = "tag " + (same ? "ok" : "warn");
+    secEl.style.display = "";
+    secEl.title = same ? "" : (lang === "zh" ? "点一下改用这个读数" : "tap to use this reading");
+    secEl.style.cursor = same ? "default" : "pointer";
+    secEl.onclick = same ? null : ()=>{ valInput.value = it.second; valInput.focus(); };
+  } else {
+    secEl.style.display = "none"; secEl.onclick = null;
+  }
   // 上下文
   const ctx = it.context || {};
   const keys = Object.keys(ctx);
@@ -801,7 +834,7 @@ document.getElementById("file").onchange = async (e)=>{
         const job = await (await fetch("/api/job")).json();
         JOB.items = job.items; JOB.pages = job.pages; JOB.species = job.species || JOB.species;
         document.getElementById("speciesBar").innerHTML = "";
-        initSpecies(); species = "all"; computeReview(); rebuild(); render(); wrap.style.display="none";
+        initSpecies(); species = "all"; computeReview(); buildPageBar(); rebuild(); render(); wrap.style.display="none";
       }
     }catch(e){ clearInterval(timer); }
   }, 2500);
@@ -892,7 +925,7 @@ function initShare(){
     computeReview(); idx = 0; rebuild(); render();
   };
 }
-initShare(); computeReview(); applyLang(); rebuild(); render(); mergeServer();
+initShare(); computeReview(); applyLang(); buildPageBar(); rebuild(); render(); mergeServer();
 
 // 整页图按需展开
 const _pb = document.getElementById("pageBtn");
