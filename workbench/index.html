@@ -50,7 +50,7 @@ h1{font-size:17px;margin:0;font-weight:650;letter-spacing:.2px}
 .tag.bad{background:#fef2f2;color:var(--bad)}
 .stage{position:relative;background:#fbfbfc;border:1px solid var(--line);border-radius:12px;
   min-height:210px;display:grid;place-items:center;overflow:hidden;touch-action:manipulation}
-.stage img.crop{max-height:300px;max-width:100%;image-rendering:auto}
+.stage img.crop{max-height:min(46vh,400px);min-height:110px;max-width:100%;image-rendering:auto}
 .stage.zoom img.crop{max-height:none;transform:scale(1.8);cursor:zoom-out}
 .thumb{position:relative;margin-top:12px;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fff}
 .thumb img{display:block;width:100%;height:auto}
@@ -120,7 +120,7 @@ kbd{background:#f3f4f6;border:1px solid var(--line);border-bottom-width:2px;bord
   .list{max-height:30vh}
   h1{font-size:16px}
   input[type=text]{font-size:30px}
-  .stage img.crop{max-height:36vh}
+  .stage img.crop{max-height:40vh}
   /* 拇指区：底部固定操作条，翻页不用回滚 */
   .actions{position:fixed;left:0;right:0;bottom:0;z-index:30;margin:0;
     padding:10px 12px calc(10px + env(safe-area-inset-bottom));
@@ -158,6 +158,7 @@ kbd{background:#f3f4f6;border:1px solid var(--line);border-bottom-width:2px;bord
         <span class="tag" id="loc">—</span>
         <span class="tag" id="conf">—</span>
         <span class="tag ok" id="state" style="display:none" data-i18n="saved">已保存</span>
+        <button class="btn ghost tiny" id="pageBtn" title="看这张表在全页的位置">整页</button>
       </div>
 
       <div class="judgebar" id="judgebar">—</div>
@@ -225,10 +226,72 @@ kbd{background:#f3f4f6;border:1px solid var(--line);border-bottom-width:2px;bord
 </div>
 <div class="toast" id="toast"></div>
 
-<script src="job.js"></script>
+<div class="gate" id="gate" hidden>
+  <div class="gate-card">
+    <div class="gate-step">第 1 步 / 共 2 步</div>
+    <h2>上传考种表照片</h2>
+    <p class="gate-sub">模型先跑一遍：切格 → 识别 → 按风险分流。你只会收到<b>存疑的格子</b>，一屏一格，只判对或错。</p>
+    <div class="gate-pick">
+      <label class="gate-crop">作物
+        <select id="gateCrop">
+          <option value="flax">胡麻 Flax</option>
+          <option value="rice">水稻 Rice</option>
+          <option value="wheat">小麦 Wheat</option>
+          <option value="maize">玉米 Maize</option>
+          <option value="soybean">大豆 Soybean</option>
+          <option value="cotton">棉花 Cotton</option>
+          <option value="rapeseed">油菜 Rapeseed</option>
+        </select>
+      </label>
+      <button class="btn primary gate-btn" id="gatePick">选择照片 / 拍照（可多选）</button>
+      <input type="file" id="gateFile" accept="image/*" multiple hidden>
+    </div>
+    <div class="gate-log" id="gateLog"></div>
+    <div class="gate-foot">
+      <span id="gateHave">—</span>
+      <button class="btn ghost" id="gateCont" hidden>继续判读已有的格子 →</button>
+    </div>
+  </div>
+</div>
+
+<style>
+.gate{position:fixed;inset:0;z-index:60;background:linear-gradient(180deg,#eef2ff,#f8fafc 40%,#f8fafc);
+  display:flex;align-items:center;justify-content:center;padding:24px;overflow:auto}
+.gate[hidden]{display:none}
+.gate-card{width:min(680px,100%);background:#fff;border:1px solid #e5e7eb;border-radius:18px;
+  box-shadow:0 24px 60px rgba(15,23,42,.12);padding:26px 26px 20px}
+.gate-card h2{margin:6px 0 8px;font-size:22px}
+.gate-step{font-size:12px;color:#2563eb;letter-spacing:.08em}
+.gate-sub{margin:0 0 18px;font-size:14px;line-height:1.65;color:#4b5563}
+.gate-pick{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.gate-crop{font-size:13px;color:#6b7280;display:flex;align-items:center;gap:6px}
+.gate-crop select{padding:8px 10px;border:1px solid #d1d5db;border-radius:10px;font-size:14px;background:#fff}
+.gate-btn{padding:14px 22px;font-size:16px;border-radius:12px}
+.gate-log{margin-top:16px;font-size:13px;color:#374151;display:grid;gap:6px;max-height:220px;overflow:auto}
+.gate-log div.ok{color:#047857}
+.gate-log div.err{color:#b91c1c}
+.gate-log .bar{height:6px;background:#eef2ff;border-radius:99px;overflow:hidden;margin-top:4px}
+.gate-log .bar i{display:block;height:100%;background:#2563eb;width:0}
+.gate-foot{display:flex;gap:12px;justify-content:space-between;align-items:center;margin-top:18px;
+  padding-top:14px;border-top:1px dashed #e5e7eb;font-size:13px;color:#6b7280}
+@media (max-width:640px){.gate{padding:12px}.gate-card{padding:20px 16px 16px}.gate-btn{width:100%}}
+.btn.tiny{padding:4px 10px;font-size:12px;border-radius:8px}
+.btn.tiny.on{background:#2563eb;color:#fff;border-color:#2563eb}
+.judgebar{font-size:13px}
+.judgebar b{font-size:15px}
+.judgebar{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:10px 12px}
+.judgebar .jb{display:flex;flex-direction:column;gap:2px;line-height:1.15;min-width:0}
+.judgebar .jb b{font-size:20px;font-weight:700}
+.judgebar .jb span{font-size:11px;color:#6b7280;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html,body{overflow-x:hidden}
+.app{overflow-x:hidden;max-width:100%}
+.inputrow{flex-wrap:nowrap}
+</style>
+
+<script>document.write('<script src="job.js?v=' + Date.now() + '"><\/script>');</script>
 <script>
 const JOB = window.KZ_JOB || {items:[], pages:{}, crop:""};
-const LANG_KEY = "kz_lang", DONE_KEY = "kz_done_" + (JOB.code||"x");
+const LANG_KEY = "kz_lang2", DONE_KEY = "kz_done_" + (JOB.code||"x");
 const T = {
   zh:{title:"考种核查",sub:"纸质表格转录复核 · 一屏一格",export:"导出台账",save:"保存",keep:"✓ 对",no:"✗ 错",
       skip:"跳过",saved:"已保存",done:"已判读",left:"待判读",ctx:"同一株的其他字段","h-save":"保存","h-keep":"认可原值",
@@ -248,13 +311,14 @@ const T = {
       autoN:"Auto-accepted",revN:"To review",shareLbl:"Review share","f-auto":"Auto-accepted",corrected:"Type the correct value, Enter to save; Enter on empty just marks it wrong",rejected:"Marked wrong",
       allDone:"All done",prev:"Previous"}
 };
-let lang = localStorage.getItem(LANG_KEY) || "zh";
+let lang = localStorage.getItem("kz_lang2") || "zh";
 let done = JSON.parse(localStorage.getItem(DONE_KEY) || "{}");
 let filter = "all", species = "all", idx = 0, view = [];
 let onlyOpen = localStorage.getItem("kz_onlyopen") !== "0";
 let hist = [];
 let manual = false;                                   // 人工判读作业（无 OCR）
-let blind = localStorage.getItem("kz_blind") === "1"; // 已有作业里也隐藏 OCR，避免先入为主
+let showPage = false;                                 // 默认只看一格，整页图按需展开
+let blind = localStorage.getItem("kz_blind2") === "1"; // 已有作业里也隐藏 OCR，避免先入为主
 let DONE_KEY_CUR = DONE_KEY;
 
 // ===== 模型裁决层：先让机器判，只有存疑的才送人工 =====
@@ -403,9 +467,16 @@ function render(){
   document.getElementById("s-rev").textContent = Math.max(nRev - nDone, 0);
   document.getElementById("s-done").textContent = nDone;
   document.getElementById("pb").style.width = (100*nDone/Math.max(nRev,1))+"%";
+  const total = JOB.items.length;
+  const nAutoAll = Math.max(total - nRev, 0);
+  const pct = total ? Math.round(100 * nAutoAll / total) : 0;
   document.getElementById("judgebar").innerHTML = (lang==="zh")
-    ? `模型裁决：采纳 <b>${nAuto}</b> 格（直接进汇总）｜ 存疑送人工 <b>${nRev}</b> 格 ｜ 已判 <b>${nDone}</b> 格`
-    : `Model: <b>${nAuto}</b> auto-accepted ｜ <b>${nRev}</b> flagged for review ｜ <b>${nDone}</b> judged`;
+    ? `<div class="jb"><b>${nAutoAll}</b><span>模型已判 · 自动采纳 ${pct}%</span></div>
+       <div class="jb"><b>${nRev}</b><span>存疑 · 送人工</span></div>
+       <div class="jb"><b>${nDone}</b><span>人工已判</span></div>`
+    : `<div class="jb"><b>${nAutoAll}</b><span>model-judged · auto ${pct}%</span></div>
+       <div class="jb"><b>${nRev}</b><span>flagged for review</span></div>
+       <div class="jb"><b>${nDone}</b><span>human-judged</span></div>`;
   if (!n){ document.getElementById("field").textContent = t("allDone"); return; }
   const it = view[idx];
   const page = JOB.pages[it.page] || {};
@@ -439,8 +510,8 @@ function render(){
   const wrap = document.getElementById("ctxWrap");
   wrap.style.display = keys.length ? "block" : "none";
   document.getElementById("ctx").innerHTML = keys.map(k=>`<tr><td>${ctxLabel(k)}</td><td>${ctx[k]||"—"}</td></tr>`).join("");
-  // 整页定位
-  if (it.box && page.w && !manual){
+  // 整页定位（默认收起，只在一屏一格下看裁片）
+  if (showPage && it.box && page.w && !manual){
     const tw = document.getElementById("thumbWrap");
     tw.style.display = "block";
     document.getElementById("thumb").src = "thumbs/"+it.page+".jpg";
@@ -680,7 +751,7 @@ if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
 }
 const bb = document.getElementById("blindBtn");
 function paintBlind(){ bb.textContent = t(blind ? "blindOn" : "blindOff"); }
-bb.onclick = ()=>{ blind = !blind; localStorage.setItem("kz_blind", blind?"1":"0"); paintBlind(); render(); };
+bb.onclick = ()=>{ blind = !blind; localStorage.setItem("kz_blind2", blind?"1":"0"); paintBlind(); render(); };
 
 // 人工判读作业：从 cut.html 存进 IndexedDB 的裁片直接读数（无 OCR）
 function loadManual(id){
@@ -723,6 +794,94 @@ function initShare(){
   };
 }
 initShare(); computeReview(); applyLang(); rebuild(); render(); mergeServer();
+
+// 整页图按需展开
+const _pb = document.getElementById("pageBtn");
+function paintPageBtn(){ _pb.classList.toggle("on", showPage); _pb.textContent = showPage ? "只看一格" : "整页"; }
+_pb.onclick = ()=>{ showPage = !showPage; paintPageBtn(); render(); };
+paintPageBtn();
+</script>
+
+<script>
+/* ===== 首屏：先上传照片，模型跑完再进入判读 ===== */
+(function(){
+  const gate = document.getElementById("gate");
+  const qs = new URLSearchParams(location.search);
+  if (!gate || qs.get("gate") === "0") { if (gate) gate.remove(); return; }
+  gate.hidden = location.hash === "#review";
+
+  const log = document.getElementById("gateLog");
+  const sel = document.getElementById("gateCrop");
+  const fileInput = document.getElementById("gateFile");
+  const have = document.getElementById("gateHave");
+  const cont = document.getElementById("gateCont");
+  const JOB0 = window.KZ_JOB || {items:[], pages:{}};
+  const pages0 = Object.keys(JOB0.pages || {}).length;
+
+  if ((JOB0.items || []).length) {
+    have.textContent = `已有 ${JOB0.items.length} 格 / ${pages0} 页（${JOB0.crop || ""}）`;
+    cont.hidden = false;
+  } else {
+    have.textContent = "还没有作业，先上传一张考种表照片";
+  }
+  fetch("/api/status", {cache:"no-store"}).then(r=>r.json()).then(s=>{
+    if (!s || !s.total) return;
+    have.textContent = `已有 ${s.total} 格 / ${s.pages} 页（${s.crop || ""}）`;
+    cont.hidden = false;
+  }).catch(()=>{});
+  cont.onclick = ()=>{ location.hash = "#review"; location.reload(); };
+  document.getElementById("gatePick").onclick = ()=> fileInput.click();
+  const upBtn = document.getElementById("uploadBtn");
+  if (upBtn){ upBtn.style.display = ""; upBtn.onclick = ()=>{ gate.hidden = false; }; }
+
+  function line(msg, cls){
+    const d = document.createElement("div");
+    if (cls) d.className = cls;
+    d.textContent = msg;
+    log.appendChild(d);
+    return d;
+  }
+
+  fileInput.onchange = async ()=>{
+    const files = [...fileInput.files];
+    if (!files.length) return;
+    document.getElementById("gatePick").disabled = true;
+    let ok = 0;
+    for (const f of files){
+      const row = line(`上传中：${f.name}`);
+      try {
+        const buf = await f.arrayBuffer();
+        const r = await (await fetch(`/api/upload?name=${encodeURIComponent(f.name)}&code=${sel.value}`,
+                                     {method:"POST", body:buf})).json();
+        if (!r.ok) throw new Error(r.err || "上传失败");
+        if (r.dup){ row.className = "ok"; row.textContent = `已存在，跳过：${f.name}`; }
+        else if (!r.backend){ row.className = "err"; row.textContent = `已收但没识别后端：${f.name}`; }
+        else { row.className = "ok"; row.textContent = `已排队识别：${f.name}`; ok++; }
+      } catch (e){
+        row.className = "err"; row.textContent = `失败：${f.name} — ${e.message}`;
+      }
+    }
+    const prog = line("识别中…");
+    const bar = document.createElement("div"); bar.className = "bar"; bar.innerHTML = "<i></i>";
+    prog.appendChild(bar);
+    const fill = bar.querySelector("i");
+    const t0 = Date.now();
+    while (true){
+      await new Promise(r=>setTimeout(r,1500));
+      let s = null;
+      try { s = await (await fetch("/api/status", {cache:"no-store"})).json(); } catch (e){ continue; }
+      const el = Math.round((Date.now()-t0)/1000);
+      prog.firstChild.textContent = `识别中… 队列 ${s.processing} 页 · 已出 ${s.total} 格 · ${el}s`;
+      fill.style.width = Math.min(96, 10 + el*1.5) + "%";
+      if (!s.processing){
+        prog.firstChild.textContent = `识别完成：${s.total} 格 / ${s.pages} 页，进入判读…`;
+        fill.style.width = "100%";
+        setTimeout(()=>{ location.hash = "#review"; location.reload(); }, 800);
+        return;
+      }
+    }
+  };
+})();
 </script>
 </body>
 </html>

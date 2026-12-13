@@ -13,11 +13,13 @@ import http.server
 import importlib.util
 import json
 import os
+import queue
 import socket
 import socketserver
 import sys
 import threading
 import time
+import traceback
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs, unquote
 
@@ -28,12 +30,108 @@ DECISIONS = ROOT / "decisions.jsonl"
 JOB_JSON = ROOT / "job.json"
 
 INBOX.mkdir(exist_ok=True)
+UPLOADS = ROOT / "uploads"
+UPLOADS.mkdir(exist_ok=True)
+CFG_DIR = ROOT.parent / "configs"
+JOBS = ROOT / "job.js"
 _lock = threading.Lock()
+_proc_q = queue.Queue()
+_cfgs = {}
 
 try:
     BACKEND = importlib.util.find_spec("kz") is not None
 except Exception:
     BACKEND = False
+
+if BACKEND:
+    sys.path.insert(0, str(ROOT.parent / "ocr"))
+
+
+def crop_cfg(code: str):
+    """按作物代码取配置，配置只在第一次加载。"""
+    code = code if (CFG_DIR / ("%s.yaml" % code)).exists() else "flax"
+    if code not in _cfgs:
+        from kz import config as kzconfig
+        _cfgs[code] = kzconfig.load(str(CFG_DIR / ("%s.yaml" % code)))
+    return _cfgs[code]
+
+
+def process_upload(photo, pid: str, code: str) -> int:
+    """识别一页、切出存疑格，并合进当前作业包。返回该页格子数。"""
+    from PIL import Image
+    from kz.pipeline import process_page
+
+    cfg = crop_cfg(code)
+    pr = process_page(cfg, photo, pid)
+    im = Image.open(photo).convert("RGB")
+    W, H = im.size
+    scale = 760.0 / max(W, 1)
+    thumb = im.resize((760, max(1, int(H * scale))), Image.LANCZOS)
+    (ROOT / "thumbs").mkdir(exist_ok=True)
+    thumb.save(ROOT / "thumbs" / ("%s.jpg" % pid), quality=82)
+
+    (ROOT / "crops").mkdir(exist_ok=True)
+    labels = {f.key: f.label for f in cfg.fields}
+    boxes = {(g["pos"], g["row"], g["col"]): (g["x0"], g["y0"], g["x1"], g["y1"])
+             for g in pr.grid}
+    rows = {}
+    for rec in pr.records:
+        rows.setdefault((rec.pos, rec.row), {})[rec.field] = rec.text or ""
+
+    items = []
+    for rec in pr.records:
+        box = boxes.get((rec.pos, rec.row - 1, rec.col)) or boxes.get((rec.pos, rec.row, rec.col))
+        cid = "%s_%s_%s_%s" % (pid, rec.pos, rec.row, rec.field)
+        rel = ""
+        if box:
+            x0, y0, x1, y1 = [int(round(v)) for v in box]
+            x0, y0 = max(0, x0), max(0, y0)
+            x1, y1 = min(W, max(x1, x0 + 4)), min(H, max(y1, y0 + 4))
+            im.crop((x0, y0, x1, y1)).save(ROOT / "crops" / ("%s.jpg" % cid), quality=90)
+            rel = "crops/%s.jpg" % cid
+        ctx = {labels.get(k, k): v for k, v in rows.get((rec.pos, rec.row), {}).items() if k != rec.field}
+        items.append(dict(
+            id=cid, page=pid, pos=rec.pos, row=rec.row, field=rec.field,
+            label=labels.get(rec.field, rec.field), ocr=rec.text,
+            value=rec.value, conf=round(float(rec.conf), 3), crop=rel,
+            box=[round(v * scale, 1) for v in box] if box else None,
+            context=ctx, species=cfg.crop, code=cfg.code,
+        ))
+
+    with _lock:
+        job = load_job()
+        if not job.get("items"):
+            job = dict(crop=cfg.crop, code=cfg.code, species=cfg.crop,
+                       fields=[dict(key=f.key, label=f.label) for f in cfg.fields],
+                       pages={}, items=[])
+        job.setdefault("pages", {})[pid] = dict(w=760, h=thumb.height,
+                                                skew=0.0, rot=0, flipped=False)
+        job["items"] = [it for it in job["items"] if it.get("page") != pid] + items
+        job["items"].sort(key=lambda d: (d.get("page", ""), d.get("pos", ""), d.get("row", 0)))
+        JOB_JSON.write_text(json.dumps(job, ensure_ascii=False), encoding="utf-8")
+        JOBS.write_text("window.KZ_JOB=" + json.dumps(job, ensure_ascii=False) + ";", encoding="utf-8")
+        for f in (ROOT / "uploads").glob(pid + ".*"):
+            pass
+    return len(items)
+
+
+def _worker():
+    while True:
+        photo, pid, code = _proc_q.get()
+        try:
+            n = process_upload(photo, pid, code)
+            with _lock:
+                (ROOT / "upload_log.txt").open("a", encoding="utf-8").write(
+                    "%s\t%s\t%s\t%d cells\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), pid, code, n))
+        except Exception:
+            (ROOT / "upload_errors.log").open("a", encoding="utf-8").write(
+                "%s\t%s\n%s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), pid, traceback.format_exc()))
+        finally:
+            _proc_q.task_done()
+
+
+if BACKEND:
+    threading.Thread(target=_worker, daemon=True).start()
 
 
 def load_job():
@@ -113,8 +211,11 @@ class H(http.server.SimpleHTTPRequestHandler):
             inbox = [f for f in INBOX.iterdir() if f.is_file()] if INBOX.exists() else []
             return self._json({
                 "done": len(done), "total": len(job.get("items") or []),
-                "pending": 0, "queued": 0 if BACKEND else len(inbox),
+                "pending": _proc_q.qsize(), "queued": len(inbox),
                 "inbox": len(inbox), "backend": BACKEND,
+                "processing": _proc_q.qsize(),
+                "pages": len(job.get("pages") or {}),
+                "code": job.get("code", ""), "crop": job.get("crop", ""),
             })
         if p == "/api/decisions":
             return self._json(read_decisions())
@@ -157,6 +258,7 @@ class H(http.server.SimpleHTTPRequestHandler):
 
         if p == "/api/upload":
             name = unquote((q.get("name") or ["photo.jpg"])[0])
+            code = (q.get("code") or ["flax"])[0]
             data = self._body()
             if not data:
                 return self._json({"ok": False, "err": "empty"}, 400)
@@ -164,14 +266,24 @@ class H(http.server.SimpleHTTPRequestHandler):
                 return self._json({"ok": False, "err": "too large"}, 413)
             h = hashlib.md5(data).hexdigest()[:10]
             ext = os.path.splitext(name)[1].lower() or ".jpg"
-            dst = INBOX / (h + ext)
+            dst = UPLOADS / (h + ext)
+            pid = "u" + h
             with _lock:
-                if dst.exists():
-                    return self._json({"ok": True, "file": dst.name, "dup": True,
-                                       "backend": BACKEND})
-                dst.write_bytes(data)
-            return self._json({"ok": True, "file": dst.name, "dup": False,
-                               "bytes": len(data), "backend": BACKEND})
+                job = load_job()
+                already = pid in (job.get("pages") or {})
+                if not dst.exists():
+                    dst.write_bytes(data)
+            if already:
+                return self._json({"ok": True, "file": dst.name, "dup": True,
+                                   "page": pid, "backend": BACKEND, "queued": False})
+            if not BACKEND:
+                (INBOX / (h + ext)).write_bytes(data)
+                return self._json({"ok": True, "file": dst.name, "page": pid,
+                                   "backend": False, "queued": False})
+            _proc_q.put((dst, pid, code))
+            return self._json({"ok": True, "file": dst.name, "page": pid,
+                               "bytes": len(data), "backend": True, "queued": True,
+                               "queue": _proc_q.qsize()})
 
         return self._json({"ok": False, "err": "no route"}, 404)
 
