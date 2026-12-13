@@ -51,6 +51,7 @@ h1{font-size:17px;margin:0;font-weight:650;letter-spacing:.2px}
 .stage{position:relative;background:#fbfbfc;border:1px solid var(--line);border-radius:12px;
   min-height:210px;display:grid;place-items:center;overflow:hidden;touch-action:manipulation}
 .stage img.crop{max-height:min(46vh,400px);min-height:110px;max-width:100%;image-rendering:auto}
+.stage canvas.crop{max-height:min(52vh,460px);max-width:100%;border-radius:6px;image-rendering:auto}
 .stage.zoom img.crop{max-height:none;transform:scale(1.8);cursor:zoom-out}
 .thumb{position:relative;margin-top:12px;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fff}
 .thumb img{display:block;width:100%;height:auto}
@@ -160,11 +161,12 @@ kbd{background:#f3f4f6;border:1px solid var(--line);border-bottom-width:2px;bord
         <span class="tag warn" id="why" style="display:none"></span>
         <span class="tag ok" id="state" style="display:none" data-i18n="saved">已保存</span>
         <button class="btn ghost tiny" id="pageBtn" title="看这张表在全页的位置">整页</button>
+        <button class="btn ghost tiny" id="enhBtn" title="放大并增强对比，看清笔画">清晰化</button>
       </div>
 
       <div class="judgebar" id="judgebar">—</div>
 
-      <div class="stage" id="stage"><img class="crop" id="crop" alt="cell"></div>
+      <div class="stage" id="stage"><img class="crop" id="crop" alt="cell"><canvas class="crop" id="enh" style="display:none"></canvas></div>
 
       <div class="thumb" id="thumbWrap" style="display:none">
         <img id="thumb" alt="page"><i id="mark"></i>
@@ -359,14 +361,16 @@ function statsOf(it){
 }
 function riskOf(it){
   if (it.value === null || it.value === undefined) return 1;
-  let r = (it.risk !== undefined && it.risk !== null) ? it.risk : (1 - (it.conf || 0));
+  // 服务端已算过综合风险（含空格/离群/约束/conf），直接用，避免重复叠加
+  if (it.risk !== undefined && it.risk !== null) return it.risk;
+  let r = 1 - (it.conf || 0);
   const v = Number(it.value);
   if (!isFinite(v)) return 1;
   const st = statsOf(it);
-  if (v === 0 && (!st || st.zeroRate < 0.05)) r += 0.15;    // 0 只有在该列很少见时才可疑
+  if (v === 0 && (!st || st.zeroRate < 0.05)) r += 0.15;
   if (st && st.mad > 0){
     const d = Math.abs(v - st.med);
-    if (d > 4 * st.mad) r += 0.25;                          // 量级明显不对
+    if (d > 4 * st.mad) r += 0.25;
     else if (d > 2.5 * st.mad) r += 0.10;
   }
   return Math.min(r, 1.2);
@@ -389,6 +393,60 @@ function computeReview(){
   }
 }
 function isAuto(it){ return it.value !== null && it.value !== undefined && !reviewIds.has(it.id); }
+
+// 裁片清晰化：放大 2–4 倍 + 直方图拉伸 + 反锐化，让手写笔画更好认
+let enhOn = localStorage.getItem("kz_enh") !== "0";
+function drawEnh(){
+  const img = document.getElementById("crop"), cv = document.getElementById("enh");
+  if (!img || !img.naturalWidth) return;
+  const s = Math.min(4, Math.max(2, 700 / img.naturalWidth));
+  const w = Math.round(img.naturalWidth * s), h = Math.round(img.naturalHeight * s);
+  cv.width = w; cv.height = h;
+  const c = cv.getContext("2d");
+  c.imageSmoothingEnabled = true; c.imageSmoothingQuality = "high";
+  c.drawImage(img, 0, 0, w, h);
+  const d = c.getImageData(0, 0, w, h), p = d.data, n = w * h;
+  const g = new Float32Array(n);
+  for (let i = 0, j = 0; j < n; i += 4, j++) g[j] = 0.299*p[i] + 0.587*p[i+1] + 0.114*p[i+2];
+  const hist = new Uint32Array(256);
+  for (let j = 0; j < n; j++) hist[g[j] | 0]++;
+  let acc = 0, p2 = 0, p98 = 255;
+  for (let v = 0; v < 256; v++){
+    acc += hist[v];
+    if (p2 === 0 && acc >= n * 0.02) p2 = v;
+    if (acc >= n * 0.98){ p98 = v; break; }
+  }
+  if (p98 <= p2) p98 = p2 + 1;
+  for (let j = 0; j < n; j++) g[j] = (g[j] - p2) * 255 / (p98 - p2);
+  const b = new Float32Array(n);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++){
+    let sm = 0, k = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++){
+      const yy = y + dy, xx = x + dx;
+      if (yy < 0 || xx < 0 || yy >= h || xx >= w) continue;
+      sm += g[yy*w + xx]; k++;
+    }
+    b[y*w + x] = sm / k;
+  }
+  for (let j = 0, i = 0; j < n; j++, i += 4){
+    let v = g[j] * 1.7 - b[j] * 0.7;
+    v = v < 0 ? 0 : (v > 255 ? 255 : v);
+    p[i] = p[i+1] = p[i+2] = v; p[i+3] = 255;
+  }
+  c.putImageData(d, 0, 0);
+}
+function applyEnh(){
+  const img = document.getElementById("crop"), cv = document.getElementById("enh");
+  const btn = document.getElementById("enhBtn");
+  if (!img || !cv || !btn) return;
+  img.style.display = enhOn ? "none" : "";
+  cv.style.display = enhOn ? "" : "none";
+  btn.textContent = enhOn ? (lang === "zh" ? "原图" : "original") : (lang === "zh" ? "清晰化" : "enhance");
+  if (enhOn) drawEnh();
+}
+document.getElementById("enhBtn").addEventListener("click", ()=>{
+  enhOn = !enhOn; localStorage.setItem("kz_enh", enhOn ? "1" : "0"); applyEnh();
+});
 
 function t(k){ return (T[lang]||T.zh)[k] || k; }
 
@@ -526,6 +584,9 @@ function render(){
   ocrEl.textContent = (lang==="zh"?"OCR 读到：":"OCR reads: ") + (it.ocr || (lang==="zh"?"空":"empty"));
   const img = document.getElementById("crop");
   img.src = it.crop || "";
+  img.onload = ()=>{ if (enhOn) drawEnh(); };
+  applyEnh();
+  if (it.crop && img.complete && enhOn) drawEnh();
   const valInput = document.getElementById("val");
   valInput.value = editing ? "" : (done[it.id] !== undefined && done[it.id] !== null
     ? done[it.id] : (hideRead ? "" : (it.value ?? "")));
