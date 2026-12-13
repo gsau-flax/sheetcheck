@@ -192,18 +192,21 @@ def main():
                 cand.append((val, conf, name))
         final, risk, why = r1, 0.75, "novote"
         if cand:
-            votes = [c[0] for c in cand]
-            top, num = Counter(votes).most_common(1)[0]
-            best_conf = max(cand, key=lambda c: c[1])
-            if num == len(cand) and len(cand) >= 2:
-                final, risk, why = top, 0.0, ""
-                cnt["全一致"] += 1
-            elif num >= 2:
-                final, risk, why = top, 0.28, "2of3"
-                cnt["多数一致"] += 1
+            ok = {name: val for val, _c, name in cand}
+            v1, v2, v3 = ok.get("r1"), ok.get("r2"), ok.get("r3")
+            if v1 is not None and v1 == v2:
+                # 两路独立裁片同读一个数（000 页实测 98.1% 正确）→ 自动采纳
+                final, risk, why = v1, 0.02, ""
+                cnt["整格+内缩一致"] += 1
+            elif v1 is not None and v1 == v3:
+                final, risk, why = v1, 0.12, ""
+                cnt["整格+CTC一致"] += 1
+            elif v2 is not None and v2 == v3:
+                final, risk, why = v2, 0.30, "2of3"
+                cnt["内缩+CTC一致"] += 1
             else:
-                # 三路各不相同：取置信度最高的合规读数
-                final, risk, why = best_conf[0], 0.55, "3diff"
+                # 三路各不相同：取置信度最高的合规读数，送人工
+                final, risk, why = max(cand, key=lambda t: t[1])[0], 0.55, "3diff"
                 cnt["三票全不同"] += 1
         elif any((r1, r2, r3)):
             # 三路都读出了，但都不在合理范围：取出现次数多的，风险拉满

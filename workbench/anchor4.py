@@ -46,7 +46,45 @@ def grid_page(pts, ncol=NCOL, nrow=NROW):
     return {"h": h, "v": v, "quad": quad}
 
 
-def build(key, band_pts, inset=6):
+def refine_bounds(w, win=26, need=0.42):
+    """把等分格线各自吸附到最近的"整行/整列都黑"的真实格线上。
+
+    行线、列线都是横贯整张表的细线——整行暗像素占比高；
+    数字只占一小段，占比低。所以在 ±win 内找占比最大的那个 y，
+    且该处占比必须超过 need，否则保留等分位置（等于不做改动）。
+    这样 000 这种本来就没问题的页不会被弄坏。
+    """
+    if w.ndim == 3:
+        w = cv2.cvtColor(w, cv2.COLOR_BGR2GRAY)
+    g = (w < 135).astype(np.float32)
+    rp = g.mean(axis=1)
+    cp = g.mean(axis=0)
+    ys, xs = [], []
+    for r in range(NROW + 1):
+        e = int(round(r * CH / NROW))
+        lo, hi = max(0, e - win), min(CH - 1, e + win)
+        seg = rp[lo:hi + 1]
+        k = int(np.argmax(seg))
+        good = seg[k] >= need and abs((lo + k) - e) <= 20 and 0 < r < NROW
+        ys.append(lo + k if good else e)
+    for c in range(NCOL + 1):
+        e = int(round(c * CW / NCOL))
+        lo, hi = max(0, e - win), min(CW - 1, e + win)
+        seg = cp[lo:hi + 1]
+        k = int(np.argmax(seg))
+        good = seg[k] >= need and abs((lo + k) - e) <= 20 and 0 < c < NCOL
+        xs.append(lo + k if good else e)
+    # 单调性保护：相邻线至少留 0.6 个格距，否则整段回退等分
+    for arr, full, n in ((ys, CH, NROW), (xs, CW, NCOL)):
+        if not all(arr[i + 1] - arr[i] >= 0.6 * full / n for i in range(n)):
+            if full == CH:
+                ys = [int(round(r * CH / NROW)) for r in range(NROW + 1)]
+            else:
+                xs = [int(round(c * CW / NCOL)) for c in range(NCOL + 1)]
+    return xs, ys
+
+
+def build(key, band_pts, inset=6, refine=False):
     """band_pts: {band: 4x2} → {cells:[{crop,row,field,quad,box}]}"""
     im = G.imread_u(G.page_image(key))
     cells = []
@@ -54,12 +92,17 @@ def build(key, band_pts, inset=6):
         M, Mi = _M(pts)
         w = cv2.warpPerspective(im, M, (CW, CH), flags=cv2.INTER_CUBIC,
                                borderMode=cv2.BORDER_REPLICATE)
+        if refine:
+            xs, ys = refine_bounds(w)
+        else:
+            xs = [c * CW / NCOL for c in range(NCOL + 1)]
+            ys = [r * CH / NROW for r in range(NROW + 1)]
         for r in range(NROW):
             for c in range(NCOL):
-                x0 = c * CW / NCOL + inset
-                x1 = (c + 1) * CW / NCOL - inset
-                y0 = r * CH / NROW + inset
-                y1 = (r + 1) * CH / NROW - inset
+                x0 = xs[c] + inset
+                x1 = xs[c + 1] - inset
+                y0 = ys[r] + inset
+                y1 = ys[r + 1] - inset
                 crop = w[int(y0):int(y1), int(x0):int(x1)].copy()
                 if crop.size == 0:
                     continue
